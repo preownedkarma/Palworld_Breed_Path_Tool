@@ -23,5 +23,6 @@ if not "%SETUP_EXIT%"=="0" goto :result
 "%PLANNER_SETUP_POWERSHELL%" -NoLogo -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0Install-Planner.ps1" %*
 set "SETUP_EXIT=%ERRORLEVEL%"
 :result
+if "%SETUP_EXIT%"=="2" exit /b 0
 if "%~1"=="" if not "%SETUP_EXIT%"=="0" pause
 exit /b %SETUP_EXIT%

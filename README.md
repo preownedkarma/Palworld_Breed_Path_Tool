@@ -77,9 +77,10 @@ The app runs on each guildmate’s PC at its own local browser address. Keep gam
 
 1. Close the planner’s console window. In the same folder as **Start Planner.cmd**, double-click **Update Planner.cmd**.
 2. The updater checks GitHub’s `main` branch and lists the planner files that have changed. If the repository is private, install [GitHub CLI](https://cli.github.com/) once and use the account that accepted your invitation when prompted to sign in.
-3. Type **Y** and press **Enter** to apply the update. Your existing game backups, saved paths, and settings stay in place. Double-click **Start Planner.cmd** to reopen the planner.
+3. Type **Y** and press **Enter** to apply the update. The updater then checks prerequisites in the same window. If anything is missing, type **Y** to install it. Windows may ask for administrator approval for system prerequisites.
+4. When the updater says the planner is ready, double-click **Start Planner.cmd** to reopen it. If setup asks for a restart, restart Windows and run **Update Planner.cmd** again. Running the updater again checks prerequisites even if your files already match GitHub. Your game backups, saved paths, and settings stay in place.
 
-If your copy predates **Update Planner.cmd**, download the latest GitHub ZIP, extract it into your existing tool folder, and run **Install Planner.cmd**. For routine changes to the planner, guide, or graphics, publish to `main` and guildmates can use the updater. If an update changes a prerequisite, run **Install Planner.cmd** again.
+If your copy predates **Update Planner.cmd**, download the latest GitHub ZIP, extract it into your existing tool folder, and run **Install Planner.cmd**. If you’re moving from an older updater that only updates files, run **Update Planner.cmd** a second time to check prerequisites with the new version.
 
 ## PowerShell commands for advanced users
 

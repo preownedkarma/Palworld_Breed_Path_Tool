@@ -69,7 +69,7 @@ function Get-PlannerArchive($Archive) {
 
 function Get-ChangedFiles($Source, $Checkout) {
     $files = @($rootFiles | Where-Object { Test-Path -LiteralPath (Join-Path $Source $_) -PathType Leaf })
-    $required = 'Start Planner.cmd', 'Start-Planner.ps1', 'Find-BreedingPath.ps1', 'planner-server.mjs', 'planner\index.html', 'planner\app.js', 'planner\style.css'
+    $required = 'Install-Planner.ps1', 'Start Planner.cmd', 'Start-Planner.ps1', 'Find-BreedingPath.ps1', 'planner-server.mjs', 'planner\index.html', 'planner\app.js', 'planner\style.css'
     foreach ($file in $required) {
         if (-not (Test-Path -LiteralPath (Join-Path $Source $file) -PathType Leaf)) { throw "Incomplete planner archive. Missing $file." }
     }
@@ -133,26 +133,45 @@ try {
     $changes = @(Get-ChangedFiles $source $PSScriptRoot)
     if (-not $changes.Count) {
         Write-Host 'This copy already matches GitHub.'
-        return
+    } else {
+        Write-Host 'GitHub has changes to these planner files:'
+        $changes | ForEach-Object { Write-Host "  $_" }
     }
-    Write-Host 'GitHub has changes to these planner files:'
-    $changes | ForEach-Object { Write-Host "  $_" }
     if ($CheckOnly) { return }
 
-    Write-Host 'Close your running planner window before applying the update.'
-    if ((Read-Host 'Apply the update? [y/N]') -notmatch '^\s*y(?:es)?\s*$') { return }
+    if ($changes.Count) {
+        Write-Host 'Close your running planner window before applying the update.'
+        if ((Read-Host 'Apply the update? [y/N]') -notmatch '^\s*y(?:es)?\s*$') { return }
+    }
     try {
         $activityLock = [IO.File]::Open((Join-Path $PSScriptRoot '.planner-use.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
     } catch [IO.IOException] {
         throw 'Setup could not get exclusive access to this planner folder. Close the planner console and try again.'
     }
     try {
-        $backup = Join-Path $scratch 'original'
-        $keepBackup = $true
-        Install-PlannerFiles $changes $source $backup $PSScriptRoot
-        $keepBackup = $false
+        if ($changes.Count) {
+            $backup = Join-Path $scratch 'original'
+            $keepBackup = $true
+            Install-PlannerFiles $changes $source $backup $PSScriptRoot
+            $keepBackup = $false
+            Write-Host 'Planner files updated.'
+        }
+
+        Write-Host 'Checking planner prerequisites...'
+        $setup = Join-Path $PSScriptRoot 'Install-Planner.ps1'
+        try { & $setup -NoLaunch } catch {
+            Write-Host 'Prerequisite setup is incomplete. Open Update Planner.cmd again to retry.'
+            throw
+        }
+        if ($LASTEXITCODE -eq 2) {
+            Write-Host 'Prerequisite installation skipped. Open Update Planner.cmd again to finish setup.'
+            exit 2
+        }
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Prerequisite setup is incomplete. Follow the setup message above and open Update Planner.cmd again.'
+        }
     } finally { $activityLock.Dispose() }
-    Write-Host 'Update complete. Open Start Planner.cmd to use the updated planner.'
+    Write-Host 'The planner is ready. Open Start Planner.cmd to launch it.'
 } finally {
     if (Test-Path -LiteralPath $scratch -PathType Container) {
         if ($keepBackup) { Write-Host "Update recovery files are in $scratch" }

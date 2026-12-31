@@ -121,7 +121,7 @@ if ($needsInstall) {
         Write-Host 'Setup will download and install the missing items listed above.'
         if (-not $status.PowerShell) { Write-Host 'The portable planner engine will be added to this folder.' }
         if (-not $status.Node -or -not $status.VcRuntime) { Write-Host 'Windows may ask for administrator approval for system installers.' }
-        if ((Read-Host 'Continue? [y/N]') -notmatch '^\s*y(?:es)?\s*$') { return }
+        if ((Read-Host 'Continue? [y/N]') -notmatch '^\s*y(?:es)?\s*$') { exit 2 }
     }
 
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -202,12 +202,12 @@ if ($needsInstall) {
     }
 
     if ($restartNeeded) {
-        Write-Host 'Restart Windows to finish setup, then open Install Planner.cmd again.'
+        Write-Host 'Restart Windows to finish setup, then run setup again.'
         exit 1
     }
     $status = Get-Prerequisites
     if (-not ($status.PowerShell -and $status.Node -and $status.VcRuntime -and $status.PalCalc)) {
-        throw 'Some prerequisites are still unavailable. Close this window and run Install Planner.cmd again. See README.md for manual setup.'
+        throw 'Some prerequisites are still unavailable. Close this window and run setup again. See README.md for manual setup.'
     }
 }
 
@@ -218,3 +218,4 @@ if (-not $NoLaunch) {
     & $status.PowerShell.Path -NoLogo -NoProfile -ExecutionPolicy RemoteSigned -File (Join-Path $PSScriptRoot 'Start-Planner.ps1')
     exit $LASTEXITCODE
 }
+exit 0
