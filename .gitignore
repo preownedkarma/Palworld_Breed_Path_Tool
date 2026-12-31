@@ -1,0 +1,5 @@
+/PalCalc/
+*.zip
+*.sav
+/planner-local.json
+/saved-paths/

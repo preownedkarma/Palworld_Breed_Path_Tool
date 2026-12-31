@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Palworld Breeding Planner</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand"><span class="brand-icon" aria-hidden="true">⌘</span><h1>Palworld Breeding Planner</h1></div>
+    <span class="owner"><i></i><span id="owner-name">Save roster</span><span id="roster"></span></span>
+  </header>
+  <main>
+    <aside class="setup">
+      <details class="roster-panel">
+        <summary>Save and players <output id="player-count"></output></summary>
+        <div class="save-controls">
+          <label for="save-select">Game save</label>
+          <select id="save-select"></select>
+          <button type="button" id="add-save" class="secondary-action">+ Add save</button>
+          <fieldset class="player-fieldset">
+            <legend>Players</legend>
+            <div id="player-list" class="player-list" aria-label="Players in selected save"></div>
+          </fieldset>
+          <label class="player-option guild-option"><input type="checkbox" id="guild-bases" checked><span>Include shared guild-base Pals</span></label>
+          <p id="save-status" class="picker-empty" role="status" hidden></p>
+        </div>
+      </details>
+      <form id="search-form">
+        <h2>Breeding target</h2>
+        <label id="target-label">Target Pal</label>
+        <div id="target" class="target-selection" aria-labelledby="target-label" aria-live="polite">Choose a Pal from the index</div>
+        <div class="parent-control">
+          <button type="button" id="pin-parent" class="secondary-action" aria-haspopup="dialog" disabled>Pin parent</button>
+          <button type="button" id="clear-parent" class="clear-passive" aria-label="Clear pinned parent" hidden>×</button>
+        </div>
+        <fieldset>
+          <legend>Required passives <span id="count">0 / 4</span></legend>
+          <div id="passives"></div>
+        </fieldset>
+        <label class="player-option surgery-toggle"><input id="allow-surgery" type="checkbox"><span>Allow Pal Surgery</span></label>
+        <div id="surgery-options" class="surgery-options" hidden>
+          <label for="surgery-gold">Surgery gold budget</label>
+          <input id="surgery-gold" type="number" min="0" max="10000000" step="1" value="100000" disabled required>
+          <label class="player-option"><input id="surgery-implants" type="checkbox" disabled><span>Allow consumable implants</span></label>
+        </div>
+        <label class="player-option surgery-toggle"><input id="show-missing" type="checkbox"><span>Show missing Pals if no route is found</span></label>
+        <div id="missing-options" class="surgery-options missing-options" hidden>
+          <label for="missing-limit">Maximum missing parents</label>
+          <select id="missing-limit" disabled><option value="1">1 Pal</option><option value="2">2 Pals</option><option value="3">3 Pals</option></select>
+        </div>
+        <button class="solve" id="solve" disabled>Find breeding path <span aria-hidden="true">→</span></button>
+        <p id="input-error" class="error" role="alert" hidden></p>
+      </form>
+      <section class="pal-index" aria-labelledby="index-title">
+        <div class="picker-heading"><h2 id="index-title">Pal index</h2><output id="pal-count" aria-label="Matching Pals"></output></div>
+        <input type="search" id="pal-search" aria-label="Search by Pal name or number" placeholder="Search by name or #" autocomplete="off">
+        <div id="pal-list" class="index-list" aria-label="Pals by Paldeck number"></div>
+      </section>
+      <div class="summary" id="summary" hidden></div>
+      <section id="pal-details" class="details" aria-live="polite" hidden></section>
+    </aside>
+    <section class="map-panel" aria-label="Breeding map">
+      <header class="map-bar">
+        <div><h2>Breeding map</h2><p id="saved-path-context" class="saved-context" role="status" hidden></p></div>
+        <div class="map-actions">
+          <button id="save-breeding-path" type="button" class="path-action primary-path" hidden>Save path</button>
+          <button id="open-saved-paths" type="button" class="path-action">Saved Paths</button>
+          <div class="map-tools" aria-label="Map controls">
+            <button id="zoom-out" type="button" title="Zoom out" aria-label="Zoom out">−</button>
+            <button id="zoom-in" type="button" title="Zoom in" aria-label="Zoom in">+</button>
+            <button id="fit" type="button" title="Fit map" aria-label="Fit map">⌗</button>
+            <output id="zoom">100%</output>
+          </div>
+        </div>
+      </header>
+      <div id="viewport" class="viewport">
+        <div id="scene" class="scene"></div>
+        <div id="status" class="status" role="status"><strong>Loading Pal data</strong><p>Reading species and passives from the local breeding database.</p></div>
+      </div>
+      <footer class="map-footer"><div class="legend"><span class="target-key">Target</span><span class="breed-key">Breed first</span><span class="owned-key">Owned</span><span class="surgery-key" id="surgery-legend" hidden>Pal Surgery</span><span class="missing-key" id="missing-legend" hidden>Catch first</span></div><span>Drag to pan · Scroll to zoom</span></footer>
+    </section>
+  </main>
+  <dialog id="passive-picker" aria-labelledby="passive-title">
+    <div class="picker-heading"><h2 id="passive-title">Choose a passive</h2><button type="button" id="close-passives" class="close-picker" aria-label="Close passive dropdown">×</button></div>
+    <input type="search" id="passive-search" aria-label="Search passives" placeholder="Search passives…" autocomplete="off">
+    <div id="passive-list" class="passive-list" aria-label="Available passives"></div>
+  </dialog>
+  <dialog id="save-picker" aria-labelledby="save-title">
+    <form id="save-form">
+      <div class="picker-heading"><h2 id="save-title">Add a Palworld save</h2><button type="button" id="close-save" class="close-picker" aria-label="Close add save">×</button></div>
+      <label for="save-path">World folder</label>
+      <input id="save-path" placeholder="D:\Palworld\SaveGames\world" autocomplete="off" required aria-describedby="save-hint">
+      <p id="save-hint" class="form-hint">Paste the path to the folder containing Level.sav and Players.</p>
+      <label for="save-label">Save name (optional)</label>
+      <input id="save-label" maxlength="75" placeholder="Weekend server" autocomplete="off">
+      <p id="save-error" class="error" role="alert" hidden></p>
+      <button id="register-save" class="solve">Add save</button>
+    </form>
+  </dialog>
+  <dialog id="save-path-picker" aria-labelledby="save-path-title">
+    <form id="save-path-form" class="path-form">
+      <div class="picker-heading"><h2 id="save-path-title">Save breeding path</h2><button type="button" class="close-picker" id="close-save-path" aria-label="Close save breeding path">×</button></div>
+      <label for="path-name">Path name</label>
+      <input id="path-name" maxlength="80" required autocomplete="off">
+      <p id="path-save-error" class="error" role="alert" hidden></p>
+      <button id="confirm-save-path" class="solve">Save path</button>
+    </form>
+  </dialog>
+  <dialog id="saved-paths-picker" aria-labelledby="saved-paths-title">
+    <div class="picker-heading"><h2 id="saved-paths-title">Saved Paths</h2><button type="button" class="close-picker" id="close-saved-paths" aria-label="Close saved paths">×</button></div>
+    <p id="saved-paths-status" class="form-hint" role="status"></p>
+    <div id="saved-path-list" class="saved-path-list"></div>
+  </dialog>
+  <dialog id="parent-picker" aria-labelledby="parent-title">
+    <div class="picker-heading"><h2 id="parent-title">Pin a parent</h2><button type="button" id="close-parent-picker" class="close-picker" aria-label="Close parent picker">×</button></div>
+    <input type="search" id="parent-search" aria-label="Search owned parents" placeholder="Search name, level, sex, or passive…" autocomplete="off">
+    <p id="parent-status" class="form-hint" role="status"></p>
+    <div id="parent-list" class="saved-path-list" aria-label="Available parent Pals"></div>
+  </dialog>
+  <div id="passive-tooltip" class="passive-tooltip" role="tooltip" hidden></div>
+</body>
+</html>
