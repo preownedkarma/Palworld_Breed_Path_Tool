@@ -11,10 +11,11 @@ Pick a Pal and the passives you want. The planner reads a Palworld server backup
 ## 1. Download and set up the tool
 
 1. Open the repository, select **Code → Download ZIP**, and save the download. [Palworld Breed Path Tool on GitHub](https://github.com/preownedkarma/Palworld_Breed_Path_Tool)
-2. In File Explorer, right-click the downloaded ZIP and choose **Extract All**. Extract it somewhere you can keep it, such as **Documents**.
-3. Open the extracted folder and double-click **Install Planner.cmd**. File Explorer may show it as **Install Planner** with the type **Windows Command Script**.
-4. Setup checks PowerShell 7, Node.js, the Visual C++ Redistributable, and PalCalc. If anything is missing, type **Y** and press **Enter** to download and install it. Windows may ask for administrator approval to install a system prerequisite. If setup asks you to restart, restart Windows and open **Install Planner.cmd** again.
-5. When setup finishes, the planner opens in your browser at [127.0.0.1:8765](http://127.0.0.1:8765/). Leave the console window open while you use it. After the first run, open **Start Planner.cmd** to launch the planner again.
+2. In File Explorer, right-click the ZIP you downloaded from the planner repository and choose **Properties**. If you see **Unblock** at the bottom of the **General** tab, check it and click **Apply**, then **OK**. If there’s no **Unblock** option, continue to the next step.
+3. Right-click the ZIP again and choose **Extract All**. Extract it somewhere you can keep it, such as **Documents**.
+4. Open the extracted folder and double-click **Install Planner.cmd**. File Explorer may show it as **Install Planner** with the type **Windows Command Script**.
+5. Setup checks PowerShell 7, Node.js, the Visual C++ Redistributable, and PalCalc. If anything is missing, type **Y** and press **Enter** to download and install it. Windows may ask for administrator approval to install a system prerequisite. If setup asks you to restart, restart Windows and open **Install Planner.cmd** again.
+6. When setup finishes, the planner opens in your browser at [127.0.0.1:8765](http://127.0.0.1:8765/). Leave the console window open while you use it. After the first run, open **Start Planner.cmd** to launch the planner again.
 
 ## 2. Load your save and find a path
 
@@ -49,7 +50,7 @@ Hover over a passive to read its effect. Drag the map to pan, scroll to zoom, or
 | --- | --- |
 | GitHub says **404** or the repository is unavailable | Sign in with the GitHub account that has access. Ask the guild admin to confirm your invitation. |
 | The launcher reports a missing prerequisite, or a save fails with a `libooz` or `VCRUNTIME140.dll` error | Run **Install Planner.cmd**. If setup can’t download a dependency, use the manual setup steps below. |
-| PowerShell says a script from the download is unsigned | If you trust the ZIP you downloaded from the guild repository, right-click that ZIP → **Properties** → **Unblock** if available. Extract it into a fresh folder and open **Install Planner.cmd**. On a managed workstation, ask your administrator about script policy. |
+| PowerShell says `Install-Planner.ps1` is **not digitally signed** | Follow the **Unblock** step above on the original GitHub ZIP, extract it again into a fresh folder, and run **Install Planner.cmd** there. Unblocking the ZIP leaves your PowerShell execution policy unchanged. If a managed PC still blocks the script, ask your administrator about the script policy. [Microsoft’s guide to unblocking downloads](https://learn.microsoft.com/powershell/module/microsoft.powershell.utility/unblock-file) |
 | The browser says it can’t connect | Check that the launcher console is open. If it shows a port conflict, close the other planner window and try again. |
 | **Add save** can’t read the folder | Open the folder in File Explorer. Check for `Level.sav` and the `Players` folder from the **same** backup. Some ZIPs contain an extra folder level. |
 | A Pal you own is missing | Check the selected players and the backup date. For guild-base Pals, check **Include shared guild-base Pals**. Load a newer backup under **Add save** to bring in recent changes. |
@@ -76,7 +77,7 @@ The app runs on each guildmate’s PC at its own local browser address. Keep gam
 2. The updater checks GitHub’s `main` branch and lists the planner files that have changed. If the repository is private, install [GitHub CLI](https://cli.github.com/) once and use the account that accepted your invitation when prompted to sign in.
 3. Type **Y** and press **Enter** to apply the update. Your existing game backups, saved paths, and settings stay in place. Double-click **Start Planner.cmd** to reopen the planner.
 
-If your copy predates **Update Planner.cmd**, download the latest GitHub ZIP and extract it into your existing tool folder. For routine changes to the planner, guide, or graphics, publish to `main` and guildmates can use the updater. If an update changes a prerequisite, run **Install Planner.cmd** again.
+If your copy predates **Update Planner.cmd**, download the latest GitHub ZIP, follow the **Unblock** step above, and extract it into your existing tool folder. For routine changes to the planner, guide, or graphics, publish to `main` and guildmates can use the updater. If an update changes a prerequisite, run **Install Planner.cmd** again.
 
 ## PowerShell commands for advanced users
 
