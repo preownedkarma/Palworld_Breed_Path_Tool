@@ -3,3 +3,5 @@
 *.sav
 /planner-local.json
 /saved-paths/
+/.planner-update-*/
+/.planner-use.lock
