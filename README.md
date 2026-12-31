@@ -14,8 +14,10 @@ Pick a Pal and the passives you want. The planner reads a Palworld server backup
 2. In File Explorer, right-click the ZIP and choose **Extract All**. Extract it somewhere you can keep it, such as **Documents**.
 3. Open the extracted folder and double-click **Install Planner.cmd**. File Explorer may show it as **Install Planner** with the type **Windows Command Script**.
 4. If the installer asks to unblock the planner scripts, type **Y** and press **Enter** to confirm you downloaded the ZIP from the planner repository. The installer unblocks its own scripts and leaves your PowerShell settings in place.
-5. Setup checks PowerShell 7, Node.js, the Visual C++ Redistributable, and PalCalc. If anything is missing, type **Y** and press **Enter** to download and install it. Windows may ask for administrator approval to install a system prerequisite. If setup asks you to restart, restart Windows and open **Install Planner.cmd** again.
+5. Setup checks the planner engine, Node.js, the Visual C++ Redistributable, and PalCalc. If anything is missing, type **Y** and press **Enter**. Windows may ask for administrator approval for Node.js or the Visual C++ Redistributable. If setup asks you to restart, restart Windows and open **Install Planner.cmd** again.
 6. When setup finishes, the planner opens in your browser at [127.0.0.1:8765](http://127.0.0.1:8765/). Leave the console window open while you use it. After the first run, open **Start Planner.cmd** to launch the planner again.
+
+Setup runs with Windows PowerShell 5.x. The breeding engine uses 64-bit PowerShell 7 with .NET 9 or newer. If you already have a compatible version, setup reuses it. Otherwise, setup downloads a portable copy into the planner folder. This part needs no administrator approval and leaves your installed PowerShell in place.
 
 ## 2. Load your save and find a path
 
@@ -59,7 +61,7 @@ Hover over a passive to read its effect. Drag the map to pan, scroll to zoom, or
 <details>
 <summary>Manual setup if automatic downloads are unavailable</summary>
 
-1. Install **PowerShell 7.5 or newer** with the `win-x64.msi`. [Microsoft’s PowerShell installation guide](https://learn.microsoft.com/en-us/powershell/scripting/install/install-powershell-on-windows#installing-the-msi-package)
+1. If setup cannot download the portable engine, install 64-bit **PowerShell 7.5 or newer**, then rerun **Install Planner.cmd**. [Microsoft’s PowerShell installation guide](https://learn.microsoft.com/en-us/powershell/scripting/install/install-powershell-on-windows#installing-the-msi-package)
 2. Install **Node.js LTS** with the x64 Windows MSI. [Download Node.js](https://nodejs.org/en/download)
 3. Install the **Microsoft Visual C++ Redistributable (x64)**. [Download from Microsoft](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/#latest-supported-redistributable-version)
 4. Download **PalCalc-NoBundle.zip** for **v1.23.2**, then extract it into a folder named `PalCalc` next to **Start Planner.cmd**. Check that `PalCalc.UI.dll` and `libooz.dll` are directly inside `PalCalc`. [Download PalCalc-NoBundle.zip](https://github.com/tylercamp/palcalc/releases/download/v1.23.2/PalCalc-NoBundle.zip)
@@ -85,7 +87,7 @@ Run `& '.\Install Planner.cmd' -CheckOnly` from PowerShell in the tool folder to
 
 Run `powershell.exe -NoProfile -File .\Update-Planner.ps1 -CheckOnly` to compare your copy with GitHub without applying changes. For a private repository, sign in to GitHub CLI first.
 
-Run these commands from the tool folder in PowerShell 7, using your own path and character name.
+Run these commands from the tool folder in 64-bit PowerShell 7.5 or newer. If setup installed the portable engine, open `.planner-runtime\PowerShell\pwsh.exe` and change to the tool folder first. Use your own path and character name.
 
 ```powershell
 .\Find-BreedingPath.ps1 -SavePath 'C:\Palworld\MyGuildWorld' -ListPlayers

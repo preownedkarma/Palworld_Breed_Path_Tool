@@ -6,10 +6,14 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 $architecture = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 if ($architecture -ne 'AMD64') { throw 'This installer requires Windows on a 64-bit Intel or AMD PC.' }
 
 $programFiles64 = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+$portablePowerShell = Join-Path $PSScriptRoot '.planner-runtime\PowerShell'
+$portableVersion = '7.6.11'
+$portableHash = '6BE9B24D7675E053209E4C7A388F01524D95C8EB083523B45EE40523D91A463A'
 $palCalcFolder = Join-Path $PSScriptRoot 'PalCalc'
 $palCalcFiles = @('PalCalc.UI.dll', 'PalCalc.Model.dll', 'PalCalc.SaveReader.dll', 'PalCalc.Solver.dll', 'libooz.dll')
 $palCalcRevision = '+e83083f33d8cb03bcf23ccfc617a97f569af2883'
@@ -41,9 +45,7 @@ function Test-PalCalcPackage($Folder) {
 }
 
 function Get-Prerequisites {
-    $powerShell = Find-Runtime (Join-Path $programFiles64 'PowerShell\7\pwsh.exe') 'pwsh.exe' ([version]'7.5.0') @(
-        '-NoProfile', '-NonInteractive', '-Command', 'if ([Environment]::Is64BitProcess) { $PSVersionTable.PSVersion.ToString() }'
-    )
+    $powerShell = & (Join-Path $PSScriptRoot 'Start-Planner.ps1') -FindEngine
     $node = Find-Runtime (Join-Path $programFiles64 'nodejs\node.exe') 'node.exe' ([version]'20.0.0') @('--version')
     $runtime = $null
     $registry = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
@@ -102,7 +104,7 @@ function Invoke-PackageInstaller($File, [switch]$Msi) {
 $status = Get-Prerequisites
 Write-Host 'Palworld Breed Path Tool setup'
 Write-Host ''
-Write-Prerequisite 'PowerShell 7.5 or newer (64-bit)' $status.PowerShell.Version
+Write-Prerequisite 'Planner engine (64-bit PowerShell 7 with .NET 9 or newer)' $status.PowerShell.Version
 Write-Prerequisite 'Node.js 20 or newer' $status.Node.Version
 Write-Prerequisite 'Visual C++ Redistributable (x64)' $status.VcRuntime
 Write-Prerequisite 'PalCalc' $(if ($status.PalCalc) { 'v1.23.2' })
@@ -117,7 +119,8 @@ if ($needsInstall) {
     if (-not $Yes) {
         Write-Host ''
         Write-Host 'Setup will download and install the missing items listed above.'
-        Write-Host 'Windows may ask for administrator approval for system installers.'
+        if (-not $status.PowerShell) { Write-Host 'The portable planner engine will be added to this folder.' }
+        if (-not $status.Node -or -not $status.VcRuntime) { Write-Host 'Windows may ask for administrator approval for system installers.' }
         if ((Read-Host 'Continue? [y/N]') -notmatch '^\s*y(?:es)?\s*$') { return }
     }
 
@@ -127,20 +130,6 @@ if ($needsInstall) {
     $null = New-Item -ItemType Directory -Path $scratch
     $restartNeeded = $false
     try {
-        if (-not $status.PowerShell) {
-            Write-Host 'Downloading PowerShell from Microsoft...'
-            $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/PowerShell/PowerShell/releases/latest' -Headers $webHeaders -TimeoutSec 45
-            $asset = $release.assets | Where-Object { $_.name -match '^PowerShell-\d+\.\d+\.\d+-win-x64\.msi$' } | Select-Object -First 1
-            if (-not $asset -or $asset.browser_download_url -notmatch '^https://github\.com/PowerShell/PowerShell/releases/download/v\d+\.\d+\.\d+/PowerShell-\d+\.\d+\.\d+-win-x64\.msi$') {
-                throw 'The official 64-bit PowerShell installer could not be found.'
-            }
-            $file = Join-Path $scratch $asset.name
-            Receive-Installer $asset.browser_download_url $file
-            if ($asset.digest -match '^sha256:([a-f0-9]{64})$') { Assert-FileHash $file $Matches[1] }
-            Assert-MicrosoftSignature $file
-            $restartNeeded = (Invoke-PackageInstaller $file -Msi) -or $restartNeeded
-        }
-
         if (-not $status.Node) {
             Write-Host 'Downloading Node.js LTS...'
             $releases = Invoke-RestMethod -Uri 'https://nodejs.org/dist/index.json' -Headers $webHeaders -TimeoutSec 45
@@ -167,6 +156,22 @@ if ($needsInstall) {
             Receive-Installer 'https://aka.ms/vc14/vc_redist.x64.exe' $file
             Assert-MicrosoftSignature $file
             $restartNeeded = (Invoke-PackageInstaller $file) -or $restartNeeded
+        }
+
+        if (-not $status.PowerShell) {
+            Write-Host "Downloading portable PowerShell $portableVersion from Microsoft..."
+            $name = "PowerShell-$portableVersion-win-x64.zip"
+            $file = Join-Path $scratch $name
+            Receive-Installer "https://github.com/PowerShell/PowerShell/releases/download/v$portableVersion/$name" $file
+            Assert-FileHash $file $portableHash
+            $extractedPowerShell = Join-Path $scratch 'PowerShell'
+            Expand-Archive -LiteralPath $file -DestinationPath $extractedPowerShell
+            Write-Host 'Installing the portable planner engine in this tool folder...'
+            $null = New-Item -ItemType Directory -Path $portablePowerShell -Force
+            Get-ChildItem -LiteralPath $extractedPowerShell -Force | ForEach-Object {
+                Copy-Item -LiteralPath $_.FullName -Destination $portablePowerShell -Recurse -Force
+            }
+            $null = New-Item -ItemType File -Path (Join-Path $portablePowerShell '.ready') -Force
         }
 
         if (-not $status.PalCalc) {

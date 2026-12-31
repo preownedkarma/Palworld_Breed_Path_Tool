@@ -1,8 +1,38 @@
-param([ValidateRange(1024, 65535)] [int]$Port = 8765, [switch]$NoBrowser)
+param([ValidateRange(1024, 65535)] [int]$Port = 8765, [switch]$NoBrowser, [switch]$FindEngine)
 
 $ErrorActionPreference = 'Stop'
+function Find-PlannerPowerShell {
+    $programFiles64 = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+    $paths = @(Join-Path $programFiles64 'PowerShell\7\pwsh.exe') + @(
+        Get-Command pwsh.exe -CommandType Application -All -ErrorAction SilentlyContinue | ForEach-Object Source
+    )
+    $portable = Join-Path $PSScriptRoot '.planner-runtime\PowerShell'
+    if (Test-Path -LiteralPath (Join-Path $portable '.ready') -PathType Leaf) {
+        $paths += Join-Path $portable 'pwsh.exe'
+    }
+
+    # Windows PowerShell can report redirected native stderr as a PowerShell error.
+    $ErrorActionPreference = 'Continue'
+    foreach ($path in ($paths | Select-Object -Unique)) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        $version = & $path -NoLogo -NoProfile -NonInteractive -Command 'if ([Environment]::Is64BitProcess -and [Environment]::Version.Major -ge 9) { $PSVersionTable.PSVersion.ToString() }' 2>$null
+        if ($LASTEXITCODE -eq 0 -and $version -match '^7\.\d+\.\d+') {
+            return @{ Path = $path; Version = $version }
+        }
+    }
+}
+
+if ($FindEngine) {
+    Find-PlannerPowerShell
+    return
+}
 if ($PSVersionTable.PSEdition -ne 'Core' -or [Environment]::Version.Major -lt 9 -or -not [Environment]::Is64BitProcess) {
-    throw 'Open Install Planner.cmd to set up 64-bit PowerShell 7.5 or newer.'
+    $engine = Find-PlannerPowerShell
+    if (-not $engine) { throw 'Open Install Planner.cmd to set up the planner engine.' }
+    $arguments = @('-NoLogo', '-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', $PSCommandPath, '-Port', $Port)
+    if ($NoBrowser) { $arguments += '-NoBrowser' }
+    & $engine.Path @arguments
+    exit $LASTEXITCODE
 }
 $node = $null
 $nodePaths = @(Join-Path $env:ProgramFiles 'nodejs\node.exe') + @(Get-Command node.exe -CommandType Application -All -ErrorAction SilentlyContinue | ForEach-Object Source)
