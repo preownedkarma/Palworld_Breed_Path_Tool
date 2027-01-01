@@ -6,6 +6,7 @@ param(
     [switch]$ListPlayers,
     [switch]$ListParents,
     [switch]$Catalog,
+    [switch]$ProbeEngine,
     [switch]$Json,
     [string]$Target,
     [string]$PinnedParentId,
@@ -20,13 +21,17 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if ($PSVersionTable.PSEdition -ne 'Core' -or [Environment]::Version.Major -lt 9) {
-    throw 'Run this script with PowerShell 7.5 or later (pwsh).'
+if (-not [Environment]::Is64BitProcess) {
+    throw 'PalCalc requires a 64-bit process.'
 }
 foreach ($assembly in 'PalCalc.Model', 'PalCalc.SaveReader', 'PalCalc.Solver') {
     Add-Type -Path (Join-Path $PSScriptRoot "PalCalc\$assembly.dll")
 }
 $db = [PalCalc.Model.PalDB]::LoadEmbedded()
+if ($ProbeEngine) {
+    $PSVersionTable.PSVersion.ToString()
+    return
+}
 $localSettingsPath = Join-Path $PSScriptRoot 'planner-local.json'
 $localSettings = if (Test-Path -LiteralPath $localSettingsPath -PathType Leaf) {
     Get-Content -LiteralPath $localSettingsPath -Raw | ConvertFrom-Json

@@ -45,7 +45,8 @@ function Test-PalCalcPackage($Folder) {
 }
 
 function Get-Prerequisites {
-    $powerShell = & (Join-Path $PSScriptRoot 'Start-Planner.ps1') -FindEngine
+    $palCalc = Test-PalCalcPackage $palCalcFolder
+    $powerShell = if ($palCalc) { & (Join-Path $PSScriptRoot 'Start-Planner.ps1') -FindEngine }
     $node = Find-Runtime (Join-Path $programFiles64 'nodejs\node.exe') 'node.exe' ([version]'20.0.0') @('--version')
     $runtime = $null
     $registry = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
@@ -60,7 +61,7 @@ function Get-Prerequisites {
         PowerShell = $powerShell
         Node = $node
         VcRuntime = $runtime
-        PalCalc = Test-PalCalcPackage $palCalcFolder
+        PalCalc = $palCalc
     }
 }
 
@@ -104,7 +105,8 @@ function Invoke-PackageInstaller($File, [switch]$Msi) {
 $status = Get-Prerequisites
 Write-Host 'Palworld Breed Path Tool setup'
 Write-Host ''
-Write-Prerequisite 'Planner engine (64-bit PowerShell 7 with .NET 9 or newer)' $status.PowerShell.Version
+if ($status.PalCalc) { Write-Prerequisite 'PalCalc-compatible engine' $status.PowerShell.Version }
+else { Write-Host '[Pending] Planner engine check (after PalCalc setup)' }
 Write-Prerequisite 'Node.js 20 or newer' $status.Node.Version
 Write-Prerequisite 'Visual C++ Redistributable (x64)' $status.VcRuntime
 Write-Prerequisite 'PalCalc' $(if ($status.PalCalc) { 'v1.23.2' })
@@ -119,7 +121,7 @@ if ($needsInstall) {
     if (-not $Yes) {
         Write-Host ''
         Write-Host 'Setup will download and install the missing items listed above.'
-        if (-not $status.PowerShell) { Write-Host 'The portable planner engine will be added to this folder.' }
+        if (-not $status.PowerShell) { Write-Host 'Setup can add a portable engine to this folder if needed.' }
         if (-not $status.Node -or -not $status.VcRuntime) { Write-Host 'Windows may ask for administrator approval for system installers.' }
         if ((Read-Host 'Continue? [y/N]') -notmatch '^\s*y(?:es)?\s*$') { exit 2 }
     }
@@ -158,22 +160,6 @@ if ($needsInstall) {
             $restartNeeded = (Invoke-PackageInstaller $file) -or $restartNeeded
         }
 
-        if (-not $status.PowerShell) {
-            Write-Host "Downloading portable PowerShell $portableVersion from Microsoft..."
-            $name = "PowerShell-$portableVersion-win-x64.zip"
-            $file = Join-Path $scratch $name
-            Receive-Installer "https://github.com/PowerShell/PowerShell/releases/download/v$portableVersion/$name" $file
-            Assert-FileHash $file $portableHash
-            $extractedPowerShell = Join-Path $scratch 'PowerShell'
-            Expand-Archive -LiteralPath $file -DestinationPath $extractedPowerShell
-            Write-Host 'Installing the portable planner engine in this tool folder...'
-            $null = New-Item -ItemType Directory -Path $portablePowerShell -Force
-            Get-ChildItem -LiteralPath $extractedPowerShell -Force | ForEach-Object {
-                Copy-Item -LiteralPath $_.FullName -Destination $portablePowerShell -Recurse -Force
-            }
-            $null = New-Item -ItemType File -Path (Join-Path $portablePowerShell '.ready') -Force
-        }
-
         if (-not $status.PalCalc) {
             $archive = Join-Path $PSScriptRoot $palCalcArchive
             if (-not (Test-Path -LiteralPath $archive -PathType Leaf) -or (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $palCalcHash) {
@@ -190,6 +176,22 @@ if ($needsInstall) {
             Get-ChildItem -LiteralPath $extracted -Force | ForEach-Object {
                 Copy-Item -LiteralPath $_.FullName -Destination $palCalcFolder -Recurse -Force
             }
+        }
+
+        if (-not $status.PowerShell -and -not $restartNeeded -and -not (& (Join-Path $PSScriptRoot 'Start-Planner.ps1') -FindEngine)) {
+            Write-Host "Downloading portable PowerShell $portableVersion from Microsoft..."
+            $name = "PowerShell-$portableVersion-win-x64.zip"
+            $file = Join-Path $scratch $name
+            Receive-Installer "https://github.com/PowerShell/PowerShell/releases/download/v$portableVersion/$name" $file
+            Assert-FileHash $file $portableHash
+            $extractedPowerShell = Join-Path $scratch 'PowerShell'
+            Expand-Archive -LiteralPath $file -DestinationPath $extractedPowerShell
+            Write-Host 'Installing the portable planner engine in this tool folder...'
+            $null = New-Item -ItemType Directory -Path $portablePowerShell -Force
+            Get-ChildItem -LiteralPath $extractedPowerShell -Force | ForEach-Object {
+                Copy-Item -LiteralPath $_.FullName -Destination $portablePowerShell -Recurse -Force
+            }
+            $null = New-Item -ItemType File -Path (Join-Path $portablePowerShell '.ready') -Force
         }
     } finally {
         if (Test-Path -LiteralPath $scratch -PathType Container) {
@@ -215,7 +217,7 @@ Write-Host ''
 Write-Host 'Setup is complete.'
 if (-not $NoLaunch) {
     $env:Path = (Split-Path -Parent $status.Node.Path) + ';' + $env:Path
-    & $status.PowerShell.Path -NoLogo -NoProfile -ExecutionPolicy RemoteSigned -File (Join-Path $PSScriptRoot 'Start-Planner.ps1')
+    & $status.PowerShell.Path -NoLogo -NoProfile -ExecutionPolicy RemoteSigned -File (Join-Path $PSScriptRoot 'Start-Planner.ps1') -RunWithEngine
     exit $LASTEXITCODE
 }
 exit 0

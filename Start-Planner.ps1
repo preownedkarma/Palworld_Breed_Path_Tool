@@ -1,10 +1,12 @@
-param([ValidateRange(1024, 65535)] [int]$Port = 8765, [switch]$NoBrowser, [switch]$FindEngine)
+param([ValidateRange(1024, 65535)] [int]$Port = 8765, [switch]$NoBrowser, [switch]$FindEngine, [switch]$RunWithEngine)
 
 $ErrorActionPreference = 'Stop'
 function Find-PlannerPowerShell {
     $programFiles64 = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
-    $paths = @(Join-Path $programFiles64 'PowerShell\7\pwsh.exe') + @(
-        Get-Command pwsh.exe -CommandType Application -All -ErrorAction SilentlyContinue | ForEach-Object Source
+    $paths = @(
+        (Get-Process -Id $PID).Path
+        Join-Path $programFiles64 'PowerShell\7\pwsh.exe'
+        Get-Command pwsh.exe,powershell.exe -CommandType Application -All -ErrorAction SilentlyContinue | ForEach-Object Source
     )
     $portable = Join-Path $PSScriptRoot '.planner-runtime\PowerShell'
     if (Test-Path -LiteralPath (Join-Path $portable '.ready') -PathType Leaf) {
@@ -13,10 +15,11 @@ function Find-PlannerPowerShell {
 
     # Windows PowerShell can report redirected native stderr as a PowerShell error.
     $ErrorActionPreference = 'Continue'
+    $probe = Join-Path $PSScriptRoot 'Find-BreedingPath.ps1'
     foreach ($path in ($paths | Select-Object -Unique)) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
-        $version = & $path -NoLogo -NoProfile -NonInteractive -Command 'if ([Environment]::Is64BitProcess -and [Environment]::Version.Major -ge 9) { $PSVersionTable.PSVersion.ToString() }' 2>$null
-        if ($LASTEXITCODE -eq 0 -and $version -match '^7\.\d+\.\d+') {
+        $version = & $path -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $probe -ProbeEngine 2>$null
+        if ($LASTEXITCODE -eq 0 -and $version -is [string] -and $version -match '^\d+\.\d+(?:\.\d+){0,2}(?:-[\w.-]+)?$') {
             return @{ Path = $path; Version = $version }
         }
     }
@@ -26,10 +29,10 @@ if ($FindEngine) {
     Find-PlannerPowerShell
     return
 }
-if ($PSVersionTable.PSEdition -ne 'Core' -or [Environment]::Version.Major -lt 9 -or -not [Environment]::Is64BitProcess) {
+if (-not $RunWithEngine) {
     $engine = Find-PlannerPowerShell
     if (-not $engine) { throw 'Open Install Planner.cmd to set up the planner engine.' }
-    $arguments = @('-NoLogo', '-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', $PSCommandPath, '-Port', $Port)
+    $arguments = @('-NoLogo', '-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', $PSCommandPath, '-RunWithEngine', '-Port', $Port)
     if ($NoBrowser) { $arguments += '-NoBrowser' }
     & $engine.Path @arguments
     exit $LASTEXITCODE
