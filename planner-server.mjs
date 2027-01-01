@@ -69,8 +69,8 @@ async function readSavedPath(id) {
 }
 
 function savedSummary({ id, name, savedAt, source, result }) {
-  const { target, passives, eggs, steps, surgery, missingPals } = result;
-  return { id, name, savedAt, source, target, passives, eggs, steps, surgery: surgery?.operations ? surgery : undefined, missingCount: missingPals?.length ?? 0 };
+  const { target, passives, eggs, steps, route, surgery, missingPals } = result;
+  return { id, name, savedAt, source, target, passives, eggs, steps, breedingPair: route?.type === 'pair', surgery: surgery?.operations ? surgery : undefined, missingCount: missingPals?.length ?? 0 };
 }
 
 async function listSavedPaths() {
@@ -173,8 +173,9 @@ const server = createServer(async (request, response) => {
     if (url.pathname === '/api/solve') {
       const selection = posted ? await readSelection(request) : {
         target: url.searchParams.get('target'), targetKey: url.searchParams.get('targetKey'), passives: url.searchParams.getAll('passive'),
+        breedingPair: url.searchParams.get('breedingPair') === 'true',
       };
-      const { target, targetKey, passives, pinnedParentId, surgery, maxMissingPals } = selection;
+      const { target, targetKey, passives, pinnedParentId, surgery, maxMissingPals, breedingPair } = selection;
       const choices = await getCatalog();
       const validTarget = targetKey ? choices.palIndex.some(pal => pal.key === targetKey) : choices.species.includes(target);
       if (!validTarget || !Array.isArray(passives) || passives.length > 4 || new Set(passives).size !== passives.length ||
@@ -183,6 +184,8 @@ const server = createServer(async (request, response) => {
         return;
       }
       const args = posted ? await rosterArgs(selection) : [];
+      if (breedingPair != null && typeof breedingPair !== 'boolean') throw new RequestError('Choose a single target or a breeding pair.');
+      if (breedingPair) args.push('-BreedingPair');
       if (pinnedParentId != null) {
         if (typeof pinnedParentId !== 'string' || pinnedParentId.split(':').length !== 2 || !pinnedParentId.split(':').every(id => savedId.test(id))) {
           throw new RequestError('Choose a pinned parent from the current roster.');

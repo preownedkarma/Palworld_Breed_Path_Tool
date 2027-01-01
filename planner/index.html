@@ -32,6 +32,7 @@
         <h2>Breeding target</h2>
         <label id="target-label">Target Pal</label>
         <div id="target" class="target-selection" aria-labelledby="target-label" aria-live="polite">Choose a Pal from the index</div>
+        <label class="player-option surgery-toggle"><input id="breeding-pair" type="checkbox"><span>Breed a pair (male + female)</span></label>
         <div class="parent-control">
           <button type="button" id="pin-parent" class="secondary-action" aria-haspopup="dialog" disabled>Pin parent</button>
           <button type="button" id="clear-parent" class="clear-passive" aria-label="Clear pinned parent" hidden>×</button>
@@ -51,7 +52,7 @@
           <label for="missing-limit">Maximum missing parents</label>
           <select id="missing-limit" disabled><option value="1">1 Pal</option><option value="2">2 Pals</option><option value="3">3 Pals</option></select>
         </div>
-        <button class="solve" id="solve" disabled>Find breeding path <span aria-hidden="true">→</span></button>
+        <button class="solve" id="solve" disabled><span id="solve-label">Find breeding path</span> <span aria-hidden="true">→</span></button>
         <p id="input-error" class="error" role="alert" hidden></p>
       </form>
       <section class="pal-index" aria-labelledby="index-title">

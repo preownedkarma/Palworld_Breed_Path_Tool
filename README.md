@@ -39,6 +39,7 @@ Keep the planner and console open during long searches. Close the console when y
 
 | Option | What it does |
 | --- | --- |
+| **Breed a pair (male + female)** | Finds one male and one female of the selected species with all selected passives on each. The map shows both branches and uses already-owned Pals when they qualify. Surgery and capture limits apply across the pair. |
 | **Pin parent** | Requires one exact Pal from the save. Search by name, level, or sex. A pin clears when the save or roster changes. |
 | **Allow Pal Surgery** | Plans eligible passive changes within your gold budget. Enable consumable implants if you can use them. The map lists replacements, costs, and unlocks. |
 | **Show missing Pals if no route is found** | After the owned-roster search, tries a path with up to three additional wild parents. The map shows the species, sex, and passives needed. |

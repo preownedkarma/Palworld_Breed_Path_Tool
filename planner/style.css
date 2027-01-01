@@ -108,6 +108,7 @@ dialog::backdrop { background: #091113bd; }
 .summary { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .summary strong { display: block; font-size: 21px; color: var(--gold); }
 .summary span { font-size: 12px; color: var(--muted); }
+.pair-summary { grid-column: 1 / -1; }
 .surgery-summary { grid-column: 1 / -1; padding-top: 8px; border-top: 1px solid var(--line); }
 .surgery-summary strong { font-size: 15px; color: #dfb9f5; }
 .summary .missing-summary strong { color: #ffd0a4; }

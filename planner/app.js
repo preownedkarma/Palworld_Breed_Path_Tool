@@ -293,6 +293,7 @@ function rememberSaves() {
 
 function updateSolveButton() {
   byId('solve').disabled = !catalog || loadingPlayers || !selectedPlayerIds.size || Boolean(solveController);
+  byId('solve-label').textContent = byId('breeding-pair').checked ? 'Find breeding pair' : 'Find breeding path';
   byId('pin-parent').disabled = loadingPlayers || !selectedPlayerIds.size;
 }
 
@@ -714,7 +715,13 @@ function drawRoute(route, passives, combinedRoster, pinnedId) {
     }
     return x;
   }
-  place(route, 0);
+  if (route.type === 'pair') {
+    place(route.children[0], 0);
+    leaf += 0.35;
+    place(route.children[1], 0);
+  } else {
+    place(route, 0);
+  }
   routeSize = { width: (leaf - 1) * columnWidth + cardWidth, height: maxDepth * rowHeight + cardHeight };
   scene.replaceChildren(...links, ...cards);
   fit();
@@ -736,6 +743,11 @@ function displayPath(result, source, saved) {
   const steps = element('div');
   steps.append(element('strong', '', result.steps), element('span', '', 'Breeding steps'));
   summary.replaceChildren(eggs, steps);
+  if (result.route.type === 'pair') {
+    const pair = element('div', 'pair-summary');
+    pair.append(element('strong', '', `${result.target} breeding pair`), element('span', '', 'Male + female'));
+    summary.prepend(pair);
+  }
   const surgery = result.surgery;
   if (surgery?.operations) {
     const costs = element('div', 'surgery-summary');
@@ -769,7 +781,8 @@ let listRequest = 0;
 byId('save-breeding-path').addEventListener('click', () => {
   pathToSave = displayedPath;
   if (!pathToSave) return;
-  byId('path-name').value = pathToSave.result.target;
+  const { target, route } = pathToSave.result;
+  byId('path-name').value = route.type === 'pair' ? `${target} breeding pair` : target;
   byId('path-save-error').hidden = true;
   savePathPicker.showModal();
   byId('path-name').select();
@@ -827,7 +840,7 @@ function createSavedPathRow(path) {
   const date = new Date(path.savedAt).toLocaleDateString();
   const eggs = path.eggs ? `~${path.eggs.toLocaleString()} eggs` : '0 eggs';
   const steps = `${path.steps} breeding ${path.steps === 1 ? 'step' : 'steps'}`;
-  const details = [path.target === path.name ? null : path.target, path.source.saveName, steps, eggs,
+  const details = [path.breedingPair ? 'Breeding pair' : null, path.target === path.name ? null : path.target, path.source.saveName, steps, eggs,
     path.surgery && `${path.surgery.gold.toLocaleString()} surgery gold`, path.missingCount > 0 && `${path.missingCount} to catch`, date].filter(Boolean);
   row.append(element('strong', '', path.name), element('span', 'saved-path-meta', details.join(' · ')));
   const passives = element('span', 'saved-path-passives');
@@ -853,11 +866,16 @@ byId('open-saved-paths').addEventListener('click', async () => {
 });
 byId('close-saved-paths').addEventListener('click', () => savedPathsPicker.close());
 
+byId('breeding-pair').addEventListener('change', () => {
+  resetSearch('Choose a breeding target', 'Find a path using the selected roster.');
+});
+
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (!catalog || byId('solve').disabled) return;
   const selected = selectedPal;
   const passives = selectedPassives.filter(Boolean);
+  const breedingPair = byId('breeding-pair').checked;
   const pin = pinnedParent;
   const surgery = allowSurgery.checked ? { goldBudget: surgeryGold.valueAsNumber, allowImplants: surgeryImplants.checked } : undefined;
   const maxMissingPals = showMissing.checked ? Number(missingLimit.value) : 0;
@@ -876,10 +894,10 @@ form.addEventListener('submit', async event => {
   const searchNotes = [pin ? `Requiring ${parentName(pin)} as a starting parent.` : 'Checking your current roster.',
     surgery && `Pal Surgery budget: ${surgery.goldBudget.toLocaleString()} gold.`,
     maxMissingPals > 0 && 'Will look for wild parents if needed.'];
-  showStatus(`Finding a path to ${selected.name}`, searchNotes.filter(Boolean).join(' '));
+  showStatus(breedingPair ? `Finding a ${selected.name} breeding pair` : `Finding a path to ${selected.name}`, searchNotes.filter(Boolean).join(' '));
   try {
     const result = await post('/api/solve', {
-      targetKey: selected.key, passives, ...rosterSelection(), pinnedParentId: pin?.id, surgery, maxMissingPals,
+      targetKey: selected.key, passives, breedingPair, ...rosterSelection(), pinnedParentId: pin?.id, surgery, maxMissingPals,
     }, controller.signal);
     if (solveController !== controller) return;
     byId('roster').textContent = `· ${result.rosterSize.toLocaleString()} Pals`;
@@ -895,8 +913,9 @@ form.addEventListener('submit', async event => {
       const elsewhere = foundElsewhere.length ? ` ${foundElsewhere.join(' ')}` : '';
       const scope = result.searchedMissingPals ? ` with the selected roster and up to ${maxMissingPals} wild ${maxMissingPals === 1 ? 'parent' : 'parents'}` : ' using the selected roster';
       const constraint = pin ? ` using ${parentName(pin)}` : '';
-      const limit = result.searchTimedOut ? ' before the search time limit' : ` within ${result.maxSteps} breeding steps`;
-      showStatus(pin ? 'No route found with pinned parent' : 'No route found', `No verified path reached ${result.target}${constraint}${limit}${scope}.${missing}${elsewhere}`);
+      const limit = result.searchTimedOut ? ' before the search time limit' : ` within ${result.maxSteps} breeding steps${breedingPair ? ' per branch' : ''}`;
+      const destination = breedingPair ? `a male and female ${result.target}` : result.target;
+      showStatus(pin ? 'No route found with pinned parent' : 'No route found', `No verified path reached ${destination}${constraint}${limit}${scope}.${missing}${elsewhere}`);
       if (absent.length) {
         const matchingOwners = (otherOwners[absent[0]] ?? []).filter(owner =>
           absent.every(passive => (otherOwners[passive] ?? []).some(candidate => candidate.id === owner.id)));

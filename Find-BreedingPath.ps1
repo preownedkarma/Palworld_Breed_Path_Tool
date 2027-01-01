@@ -8,6 +8,7 @@ param(
     [switch]$Catalog,
     [switch]$ProbeEngine,
     [switch]$Json,
+    [switch]$BreedingPair,
     [string]$Target,
     [string]$PinnedParentId,
     [switch]$AllowSurgery,
@@ -198,6 +199,14 @@ foreach ($name in $Passive) {
 $targetPal = [PalCalc.Solver.PalSpecifier]::new()
 $targetPal.Pal = $species[0]
 $targetPal.RequiredPassives = $required
+if ($BreedingPair) {
+    $genderOdds = $db.BreedingGenderProbability[$targetPal.Pal]
+    if ($genderOdds -and ($genderOdds[[PalCalc.Model.PalGender]::MALE] -le 0 -or $genderOdds[[PalCalc.Model.PalGender]::FEMALE] -le 0)) {
+        $message = "$(Get-PalDisplayName $targetPal.Pal) cannot produce both a male and a female. Choose another Pal or search for a single target."
+        if ($Json) { @{ error = $message } | ConvertTo-Json -Compress; return }
+        throw $message
+    }
+}
 $emptyPals = [System.Collections.Generic.List[PalCalc.Model.Pal]]::new()
 $surgeryPassives = [System.Collections.Generic.List[PalCalc.Model.PassiveSkill]]::new()
 $surgeryBudget = if ($AllowSurgery) { $SurgeryGold } else { 0 }
@@ -240,6 +249,7 @@ function Find-Route([PalCalc.Model.PalInstance[]]$Candidates, [int]$Steps, [Thre
     $solver = [PalCalc.Solver.BreedingSolver]::new()
     $result = $solver.Solve($request, [PalCalc.Solver.SolverStateController]::new($Token))
     $matches = $result.Results
+    if ($BreedingPair) { $matches = $matches | Where-Object Gender -eq $targetPal.RequiredGender }
     if ($pinnedParent) {
         $matches = $matches | Where-Object {
             $_.NumTotalBreedingSteps -gt 0 -and (Test-PinnedAncestor $_)
@@ -253,7 +263,7 @@ function Find-Route([PalCalc.Model.PalInstance[]]$Candidates, [int]$Steps, [Thre
 
 function Find-Plan([int]$WildLimit, [Threading.CancellationToken]$Token) {
     if (-not $pinnedParent) {
-        if ($WildLimit -eq 0 -and $surgeryPassives.Count -gt 0) {
+        if ($WildLimit -eq 0 -and ($surgeryPassives.Count -gt 0 -or $BreedingPair)) {
             $ownedTargets = @($roster | Where-Object { $_.Pal.Id -eq $targetPal.Pal.Id })
             $direct = Find-Route $ownedTargets 0 $Token 0
             if ($direct) { return $direct }
@@ -294,14 +304,38 @@ function Find-Plan([int]$WildLimit, [Threading.CancellationToken]$Token) {
     if ($shortSearch -lt $MaxBreedingSteps) { Find-Route $roster $MaxBreedingSteps $Token $WildLimit }
 }
 
+function Find-PairMate($Gender, [int]$WildLimit, [int]$SurgeryBudget, [Threading.CancellationToken]$Token) {
+    # The first branch already satisfies the pin. Only the remaining budget is available here.
+    $pinnedParent = $null
+    $targetPal.RequiredGender = $Gender
+    Find-Plan $WildLimit $Token
+}
+
+function Find-BreedingPair([int]$WildLimit, [Threading.CancellationToken]$Token) {
+    foreach ($firstGender in 'MALE', 'FEMALE') {
+        if ($Token.IsCancellationRequested) { return }
+        $targetPal.RequiredGender = $firstGender
+        $first = Find-Plan $WildLimit $Token
+        if (-not $first -or $first.NumTotalWildPals -gt $WildLimit) { continue }
+
+        $otherGender = if ($firstGender -eq 'MALE') { 'FEMALE' } else { 'MALE' }
+        $mate = Find-PairMate $otherGender ($WildLimit - $first.NumTotalWildPals) ($surgeryBudget - $first.TotalCost) $Token
+        if ($mate -and ($first.NumTotalWildPals + $mate.NumTotalWildPals) -le $WildLimit) {
+            @($first, $mate) | Sort-Object Gender
+            return
+        }
+    }
+}
+
 $deadline = [Threading.CancellationTokenSource]::new()
-if ($pinnedParent -or $MaxMissingPals -gt 0) { $deadline.CancelAfter([TimeSpan]::FromSeconds(255)) }
+if ($BreedingPair -or $pinnedParent -or $MaxMissingPals -gt 0) { $deadline.CancelAfter([TimeSpan]::FromSeconds(255)) }
 $searchedMissingPals = $false
+$search = if ($BreedingPair) { 'Find-BreedingPair' } else { 'Find-Plan' }
 try {
-    $best = Find-Plan 0 $deadline.Token
+    $best = @(& $search 0 $deadline.Token)
     if (-not $best -and $MaxMissingPals -gt 0 -and -not $deadline.IsCancellationRequested) {
         $searchedMissingPals = $true
-        $best = Find-Plan $MaxMissingPals $deadline.Token
+        $best = @(& $search $MaxMissingPals $deadline.Token)
     }
     $searchTimedOut = $deadline.IsCancellationRequested
 } finally { $deadline.Dispose() }
@@ -356,6 +390,9 @@ function Convert-Route($Reference) {
     $node
 }
 
+$totalEggs = if ($best) { [int](($best | Measure-Object NumTotalEggs -Sum).Sum) }
+$totalSteps = if ($best) { [int](($best | Measure-Object NumTotalBreedingSteps -Sum).Sum) }
+$totalGold = if ($best) { [int](($best | Measure-Object TotalCost -Sum).Sum) }
 if ($Json) {
     $passiveCounts = [ordered]@{}
     $unselectedPassiveOwners = [ordered]@{}
@@ -373,7 +410,9 @@ if ($Json) {
             $unselectedPassiveOwners[$skill.Name] = @($otherOwnerIds | ForEach-Object { @{ id = $_; name = $otherPlayers[$_] } })
         }
     }
-    $route = if ($best) { Convert-Route $best }
+    $route = if ($best -and $BreedingPair) {
+        @{ type = 'pair'; children = @($best | ForEach-Object { Convert-Route $_ }) }
+    } elseif ($best) { Convert-Route $best[0] }
     $routeNodes = [Collections.Generic.List[hashtable]]::new()
     if ($route) { $routeNodes.Add($route) }
     for ($index = 0; $index -lt $routeNodes.Count; $index++) {
@@ -396,7 +435,7 @@ if ($Json) {
         surgery = if ($AllowSurgery) {
             @{
                 goldBudget = $surgeryBudget
-                gold = if ($best) { $best.TotalCost }
+                gold = $totalGold
                 operations = $operations.Count
                 consumables = @($operations | Where-Object { $_.item.consumable } | Group-Object { $_.item.name } | ForEach-Object { @{ name = $_.Name; count = $_.Count } })
                 unlocks = @($operations | Where-Object { $_.item -and -not $_.item.consumable } | ForEach-Object { $_.item.name } | Sort-Object -Unique)
@@ -406,8 +445,8 @@ if ($Json) {
         ownedPassiveCounts = $passiveCounts
         unselectedPassiveOwners = $unselectedPassiveOwners
         maxSteps = $MaxBreedingSteps
-        eggs = if ($best) { $best.NumTotalEggs } else { $null }
-        steps = if ($best) { $best.NumTotalBreedingSteps } else { $null }
+        eggs = $totalEggs
+        steps = $totalSteps
         route = $route
     } | ConvertTo-Json -Depth 60 -Compress
     return
@@ -464,5 +503,5 @@ function Show-Route($Reference, [int]$Depth = 0) {
     }
 }
 
-"$ownerNames | $($roster.Count) available Pals | ~$($best.NumTotalEggs) eggs | $($best.NumTotalBreedingSteps) breeding steps"
-Show-Route $best
+"$ownerNames | $($roster.Count) available Pals | ~$totalEggs eggs | $totalSteps breeding steps"
+foreach ($member in $best) { Show-Route $member }
