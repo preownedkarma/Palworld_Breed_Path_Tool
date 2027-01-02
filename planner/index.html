@@ -147,22 +147,32 @@
         </section>
         <section class="staffing-panel" aria-labelledby="staffing-reserve-title">
           <div class="staffing-heading">
-            <h2 id="staffing-reserve-title">Storage replacements</h2>
-            <label class="staffing-storage">Storage<select id="staffing-storage">
+            <h2 id="staffing-reserve-title">Replacement options</h2>
+            <div class="staffing-actions staffing-mode" role="group" aria-label="Replacement source">
+              <button type="button" id="staffing-show-storage" class="path-action" aria-pressed="true" aria-controls="staffing-storage-panel">In storage</button>
+              <button type="button" id="staffing-show-builds" class="path-action" aria-pressed="false" aria-controls="staffing-builds-panel">Recommended breeds</button>
+            </div>
+          </div>
+          <div id="staffing-storage-panel">
+            <label class="staffing-storage staffing-storage-filter">Storage<select id="staffing-storage">
               <option value="any">Both locations</option><option value="Palbox">Palbox</option><option value="DimensionalPalStorage">Dimensional storage</option>
             </select></label>
+            <details id="staffing-palboxes" class="staffing-palboxes" hidden>
+              <summary>Palboxes <span id="staffing-palbox-count"></span></summary>
+              <div class="staffing-palbox-actions">
+                <button type="button" id="staffing-palboxes-all" class="path-action">Select all</button>
+                <button type="button" id="staffing-palboxes-none" class="path-action">Clear selection</button>
+              </div>
+              <div id="staffing-palbox-options" class="player-list" role="group" aria-label="Guild members’ Palboxes"></div>
+            </details>
+            <p class="form-hint" id="staffing-comparison" role="status"></p>
+            <div class="staffing-list" id="staffing-replacements"></div>
+            <button type="button" id="staffing-more" class="path-action" hidden>Show more</button>
           </div>
-          <details id="staffing-palboxes" class="staffing-palboxes" hidden>
-            <summary>Palboxes <span id="staffing-palbox-count"></span></summary>
-            <div class="staffing-palbox-actions">
-              <button type="button" id="staffing-palboxes-all" class="path-action">Select all</button>
-              <button type="button" id="staffing-palboxes-none" class="path-action">Clear selection</button>
-            </div>
-            <div id="staffing-palbox-options" class="player-list" role="group" aria-label="Guild members’ Palboxes"></div>
-          </details>
-          <p class="form-hint" id="staffing-comparison" role="status"></p>
-          <div class="staffing-list" id="staffing-replacements"></div>
-          <button type="button" id="staffing-more" class="path-action" hidden>Show more</button>
+          <div id="staffing-builds-panel" hidden>
+            <p class="form-hint" id="staffing-build-note" role="status"></p>
+            <div class="staffing-list" id="staffing-builds"></div>
+          </div>
         </section>
       </div>
     </div>

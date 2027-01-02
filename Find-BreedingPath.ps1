@@ -219,7 +219,41 @@ function Convert-StaffingPal($Instance, $Owner, $Settings) {
     }
 }
 
-function Get-BaseStaffing($Characters, $World) {
+function Get-WorkerRecommendations($Database) {
+    $breeding = [PalCalc.Model.PalBreedingDB]::LoadEmbedded($Database)
+    $breedable = @($Database.Pals | Where-Object { $breeding.BreedingRowsByChild.Contains($_) })
+    $skillNames = @{}
+    foreach ($skill in $Database.StandardPassiveSkills) { $skillNames[$skill.InternalName] = $skill.Name }
+    $recommendations = @{}
+    foreach ($role in [Enum]::GetValues([PalCalc.Model.WorkType])) {
+        $transport = $role -eq [PalCalc.Model.WorkType]::Transporting
+        $ranked = $breedable | Where-Object { $_.WorkSuitability[$role] -gt 0 } | Sort-Object `
+            @{ Expression = { $_.WorkSuitability[$role] }; Descending = $true },
+            @{ Expression = { if ($transport) { $_.TransportSpeed } else { $_.CraftSpeed } }; Descending = $true },
+            @{ Expression = { $_.Nocturnal }; Descending = $true }, Name, InternalName
+        if ($role -ne [PalCalc.Model.WorkType]::Farming) { $ranked = $ranked | Select-Object -First 5 }
+        $recommendations[[string]$role] = @($ranked | ForEach-Object {
+            $pal = $_
+            $skills = if ($transport) {
+                'WorldTree_MoveSpeed', 'MoveSpeed_up_3', 'MoveSpeed_up_2'
+            } else {
+                'WorldTree_CraftSpeed', 'CraftSpeed_up3', 'CraftSpeed_up2'
+            }
+            $skills += if (-not $pal.Nocturnal) { 'Nocturnal' } elseif ($transport) { 'Legend' } else { 'PAL_CorporateSlave' }
+            @{
+                key = $pal.InternalName
+                name = Get-PalDisplayName $pal
+                number = Format-PalNumber $pal.Id
+                level = $pal.WorkSuitability[$role]
+                nocturnal = $pal.Nocturnal
+                passives = @($skills | ForEach-Object { if ($skillNames[$_]) { $skillNames[$_] } })
+            }
+        })
+    }
+    $recommendations
+}
+
+function Get-BaseStaffing($Characters, $World, $Database) {
     $workSettings = Read-StaffingWorkSettings $World
     $assignments = @{}
     $reserves = @{}
@@ -252,6 +286,7 @@ function Get-BaseStaffing($Characters, $World) {
     @{
         savedAt = $World.Level.LastModified.ToUniversalTime().ToString('o')
         savedWorkSettings = $workSettings.Available
+        recommendations = Get-WorkerRecommendations $Database
         guilds = @($Characters.Guilds | Sort-Object Name | ForEach-Object {
             $guild = $_
             $guildId = [string]$guild.Id
@@ -261,6 +296,7 @@ function Get-BaseStaffing($Characters, $World) {
             @{
                 id = $guildId
                 name = $guild.Name
+                memberIds = $memberIds
                 bases = @($baseRecords | ForEach-Object {
                     $base = $_
                     $container = if ($base.Container) { [string]$base.Container.Id } else { '' }
@@ -312,7 +348,7 @@ $world = [PalCalc.SaveReader.StandardSaveGame]::new($SavePath)
 $characters = $world.Level.ReadCharacterData($db, $gameSettings, $world.Players, $null)
 
 if ($BaseStaffing) {
-    Get-BaseStaffing $characters $world | ConvertTo-Json -Depth 10 -Compress
+    Get-BaseStaffing $characters $world $db | ConvertTo-Json -Depth 10 -Compress
     return
 }
 

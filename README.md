@@ -57,7 +57,9 @@ The dashboard includes saved work upgrades and shows which jobs were turned off.
 
 The terrain images for the Palpagos Islands and World Tree load from Pal Atlas when you open the dashboard. The planner plots base locations locally. If the images are unavailable, the coordinate grid and base pins still work. [Pal Atlas terrain and calibration](https://github.com/Nifrendil/pal-atlas) · [Fast-travel landmark coordinates](https://github.com/Nifrendil/pal-atlas/blob/main/incoming/localization/fast-travel-coords.json)
 
-Under **Storage replacements**, expand **Palboxes** to select individual guild members’ Palboxes. With **Both locations** selected, Dimensional Storage stays in the results while the Palbox filter applies.
+Under **In storage**, expand **Palboxes** to select individual guild members’ Palboxes. With **Both locations** selected, Dimensional Storage stays in the results while the Palbox filter applies.
+
+Under **Replacement options**, choose **Recommended breeds** for the selected job. The list ranks breedable species by base suitability and suggests passives for work speed or transport movement. Naturally nocturnal species get a different fourth passive. **Plan breeding** opens the breeding page with the chosen species and suggested passives filled in. Review your roster and options, then choose **Find breeding path**.
 
 ## If something doesn’t work
 

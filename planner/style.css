@@ -172,6 +172,9 @@ dialog::backdrop { background: #091113bd; }
 .staffing-view select { min-width: 0; max-width: 100%; padding: 7px 8px; border: 1px solid #405753; border-radius: 7px; background: #10191a; color: var(--text); }
 .staffing-view select:disabled { opacity: .5; }
 .staffing-storage { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.staffing-storage-filter { margin-top: 10px; }
+.staffing-mode button[aria-pressed="true"] { border-color: #75d8a2; background: #264332; color: var(--green); }
+.staffing-build-action { justify-self: start; }
 .staffing-palboxes { margin-top: 9px; padding: 7px 10px; border: 1px solid #405753; border-radius: 7px; background: #142222; }
 .staffing-palboxes summary { cursor: pointer; font-size: 13px; font-weight: 650; }
 .staffing-palboxes summary span { float: right; color: var(--muted); font-size: 12px; font-weight: 400; }

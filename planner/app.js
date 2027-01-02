@@ -982,7 +982,62 @@ function updateStaffingComparison() {
     for (const badge of button.querySelectorAll('[data-work-role]')) badge.classList.toggle('active', badge.dataset.workRole === staffingRole);
   }
   byId('staffing-clear-worker').hidden = !staffingWorkerId;
-  renderStaffingReplacements();
+  if (byId('staffing-builds-panel').hidden) renderStaffingReplacements();
+  else renderStaffingBuilds();
+}
+
+function showStaffingBuilds(show) {
+  byId('staffing-builds-panel').hidden = !show;
+  byId('staffing-storage-panel').hidden = show;
+  byId('staffing-show-builds').setAttribute('aria-pressed', String(show));
+  byId('staffing-show-storage').setAttribute('aria-pressed', String(!show));
+  updateStaffingComparison();
+}
+
+function planStaffingBuild(build, guild) {
+  const pal = catalog.palIndex.find(entry => entry.key === build.key);
+  if (!pal) return;
+  if (!selectedPlayerIds.size) {
+    const members = new Set(guild.memberIds);
+    selectedPlayerIds = new Set(players.filter(player => members.has(player.id)).map(player => player.id));
+    renderPlayers();
+  }
+  selectPal(pal);
+  selectedPassives.fill('');
+  const passives = build.passives.filter(passive => catalog.passives.includes(passive)).slice(0, 4);
+  selectedPassives.splice(0, passives.length, ...passives);
+  updatePassives();
+  byId('breeding-pair').checked = false;
+  byId('input-error').hidden = true;
+  showStaffing(false);
+  resetSearch(`${pal.name} worker build`, selectedPlayerIds.size ? 'Review the suggested passives, then find a breeding path.' : 'Select players to find a breeding path.');
+  if (!selectedPlayerIds.size) byId('save-select').closest('details').open = true;
+  (byId('solve').disabled ? byId('save-select') : byId('solve')).focus();
+}
+
+function renderStaffingBuilds() {
+  const { guild, base } = staffingSelection();
+  if (!base) return;
+  const builds = staffingData.recommendations?.[staffingRole] ?? [];
+  const profile = staffingRole === 'Transporting' ? 'Movement-speed build' : 'Work-speed build';
+  const ranch = staffingRole === 'Farming' ? ' Choose a species for the item you want it to produce.' : '';
+  byId('staffing-build-note').textContent = `${workRoles[staffingRole]} · ${profile} · Ranked by base suitability.${ranch}`;
+  const cards = builds.map(build => {
+    const card = element('article', 'staffing-pal');
+    const head = element('div', 'staffing-heading');
+    head.append(staffingIdentity({ ...build, species: build.name }, [`#${build.number}`, build.nocturnal ? 'Naturally nocturnal' : ''].filter(Boolean).join(' · ')),
+      element('span', 'staffing-gain', `Base Lv. ${build.level}`));
+    card.append(head);
+    appendStaffingPassives(card, build.passives);
+    const button = element('button', 'path-action staffing-build-action', 'Plan breeding');
+    button.type = 'button';
+    button.setAttribute('aria-label', `Plan breeding for ${build.name}`);
+    button.disabled = !catalog?.palIndex.some(pal => pal.key === build.key);
+    button.addEventListener('click', () => planStaffingBuild(build, guild));
+    card.append(button);
+    return card;
+  });
+  byId('staffing-builds').replaceChildren(...(cards.length ? cards : [element('p', 'picker-empty', 'No breedable workers were found for this job.')]));
 }
 
 function renderStaffingReplacements() {
@@ -1066,6 +1121,8 @@ function selectStaffingPalboxes(checked) {
 byId('open-staffing').addEventListener('click', () => showStaffing(true));
 byId('open-breeding').addEventListener('click', () => showStaffing(false));
 byId('staffing-reload').addEventListener('click', () => loadStaffing(true));
+byId('staffing-show-builds').addEventListener('click', () => showStaffingBuilds(true));
+byId('staffing-show-storage').addEventListener('click', () => showStaffingBuilds(false));
 staffingGuildSelect.addEventListener('change', () => renderStaffingGuild());
 staffingBaseSelect.addEventListener('change', renderStaffingBase);
 staffingStorage.addEventListener('change', () => {
