@@ -47,6 +47,18 @@ Keep the planner and console open during long searches. Close the console when y
 
 Hover over a passive to read its effect. Drag the map to pan, scroll to zoom, or use **Fit map** to bring the whole route into view.
 
+## Base Staffing
+
+1. Open **Base Staffing** and select a game save. Click a numbered pin on the **Palworld Base Map** to select that guild and base, or use the dropdowns. Turn off **All guilds** to show just the selected guild. Use **Fit bases** to bring its pins into view or **Fit world** to see both terrain regions.
+2. Select a job under **Work coverage** to see how many assigned Pals can do it and their highest suitability level.
+3. Select an assigned Pal to compare against that worker, or leave the selection clear to compare against the base's best assigned Pal for the selected job. Storage replacements are guild members' Pals with a higher suitability level. Use the storage filter to narrow the list. Both lists show each Pal's work levels and passives. The selected job is highlighted. Hover over a passive to read its effect.
+
+The dashboard includes saved work upgrades and shows which jobs were turned off. Coverage counts jobs that were enabled in the backup. **Reload save** reads the folder again after you replace its backup files.
+
+The terrain images for the Palpagos Islands and World Tree load from Pal Atlas when you open the dashboard. The planner plots base locations locally. If the images are unavailable, the coordinate grid and base pins still work. [Pal Atlas terrain and calibration](https://github.com/Nifrendil/pal-atlas) · [Fast-travel landmark coordinates](https://github.com/Nifrendil/pal-atlas/blob/main/incoming/localization/fast-travel-coords.json)
+
+Under **Storage replacements**, expand **Palboxes** to select individual guild members’ Palboxes. With **Both locations** selected, Dimensional Storage stays in the results while the Palbox filter applies.
+
 ## If something doesn’t work
 
 | What you see | What to check |

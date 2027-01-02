@@ -53,6 +53,47 @@ const saves = [
   ...(Array.isArray(savedSources?.saves) ? savedSources.saves.filter(save => save?.path && save?.name) : []),
 ];
 let activeSave = saves.find(save => save.path === savedSources?.activePath) ?? saves[0];
+const staffingView = byId('staffing-view');
+const staffingSaveSelect = byId('staffing-save');
+const staffingGuildSelect = byId('staffing-guild');
+const staffingBaseSelect = byId('staffing-base');
+const staffingStorage = byId('staffing-storage');
+const staffingPalboxOptions = byId('staffing-palbox-options');
+const excludedStaffingPalboxes = new Set();
+const baseMap = byId('base-map');
+const baseMapAll = byId('base-map-all');
+// Palworld's image bounds, published with the Pal Atlas terrain layers.
+const baseTerrain = [
+  { file: 'palpagos.webp', west: -724400, east: 724400, south: -1099400, north: 349400 },
+  { file: 'worldtree.webp', west: -818197, east: -476400, south: 347351.5, north: 689148.5 },
+];
+const baseTerrainSource = 'https://raw.githubusercontent.com/Nifrendil/pal-atlas/91b51fed17254f9a3b160faae7b27bd0d0a9abb8/public/maps/';
+let baseTerrainLayers;
+const baseLandmarks = [
+  [-545, -31, 'Forgotten Island'], [246, -511, 'Plateau of Beginnings'], [546, -103, 'Eastern Wild Island'],
+  [-68, -270, 'Cinnamoth Forest'], [-497, -444, 'Mount Obsidian'], [-481, -744, 'Fisherman’s Point'],
+  [233, -117, 'Mossanda Forest'], [-238, 493, 'Land of Absolute Zero'], [357, 346, 'Duneshelter'],
+  [526, 525, 'Deep Sand Dunes'],
+];
+let baseMapCamera;
+let baseMapSnapshot;
+let baseMapScope;
+let baseMapPins = [];
+let baseMapDrag;
+const baseMapLandmarks = baseLandmarks.map(([x, y, name]) => ({ x, y, node: element('span', 'base-map-landmark', name) }));
+byId('base-map-landmarks').replaceChildren(...baseMapLandmarks.map(landmark => landmark.node));
+const workRoles = {
+  Kindling: 'Kindling', Watering: 'Watering', Planting: 'Planting', GenerateElectricity: 'Electricity',
+  Handiwork: 'Handiwork', Gathering: 'Gathering', Lumbering: 'Lumbering', Mining: 'Mining',
+  MedicineProduction: 'Medicine production', Cooling: 'Cooling', Transporting: 'Transporting', Farming: 'Farming',
+};
+let staffingData;
+let staffingSource;
+let staffingRequest;
+let staffingRole = 'Handiwork';
+let staffingWorkerId = '';
+const staffingPageSize = 20;
+let staffingLimit = staffingPageSize;
 
 function element(tag, className, value) {
   const node = document.createElement(tag);
@@ -433,12 +474,11 @@ byId('clear-parent').addEventListener('click', () => {
   resetSearch('Choose a breeding target', 'Find a path using the selected roster.');
 });
 function renderSaveOptions() {
-  saveSelect.replaceChildren(...saves.map((save, index) => {
-    const option = element('option', '', save.name);
-    option.value = String(index);
-    return option;
-  }));
-  saveSelect.value = String(saves.indexOf(activeSave));
+  const options = saves.map((save, index) => [String(index), save.name]);
+  for (const select of [saveSelect, staffingSaveSelect]) {
+    renderOptions(select, options);
+    select.value = String(saves.indexOf(activeSave));
+  }
 }
 
 function updatePlayerSummary() {
@@ -482,6 +522,7 @@ async function activateSave(save, availablePlayers) {
   guildBases.checked = save.includeGuildBasePals !== false;
   guildBases.disabled = true;
   renderSaveOptions();
+  if (!staffingView.hidden) loadStaffing();
   renderPlayers();
   rememberSaves();
   const status = byId('save-status');
@@ -523,6 +564,7 @@ async function activateSave(save, availablePlayers) {
 }
 
 saveSelect.addEventListener('change', () => activateSave(saves[Number(saveSelect.value)]));
+staffingSaveSelect.addEventListener('change', () => activateSave(saves[Number(staffingSaveSelect.value)]));
 guildBases.addEventListener('change', () => {
   activeSave.includeGuildBasePals = guildBases.checked;
   clearPinnedParent();
@@ -530,11 +572,13 @@ guildBases.addEventListener('change', () => {
   rememberSaves();
   resetSearch('Choose a breeding target', selectedPlayerIds.size ? 'Find a path using the selected roster.' : 'Select at least one player to search.');
 });
-byId('add-save').addEventListener('click', () => {
+function openSavePicker() {
   byId('save-error').hidden = true;
   savePicker.showModal();
   byId('save-path').focus();
-});
+}
+byId('add-save').addEventListener('click', openSavePicker);
+byId('staffing-add-save').addEventListener('click', openSavePicker);
 byId('close-save').addEventListener('click', () => savePicker.close());
 byId('save-form').addEventListener('submit', async event => {
   event.preventDefault();
@@ -566,6 +610,478 @@ byId('save-form').addEventListener('submit', async event => {
     button.disabled = false;
     button.textContent = 'Add save';
   }
+});
+
+function renderOptions(select, entries) {
+  select.replaceChildren(...entries.map(([value, label]) => {
+    const option = element('option', '', label);
+    option.value = value;
+    return option;
+  }));
+  select.disabled = entries.length === 0;
+}
+
+function setStaffingStatus(message, error = false) {
+  const status = byId('staffing-status');
+  status.textContent = message;
+  status.hidden = !message;
+  status.classList.toggle('error', error);
+}
+
+function staffingSelection() {
+  const guild = staffingData?.guilds.find(entry => entry.id === staffingGuildSelect.value);
+  const base = guild?.bases.find(entry => entry.id === staffingBaseSelect.value);
+  return { guild, base };
+}
+
+async function loadStaffing(refresh = false) {
+  const save = activeSave;
+  const previousGuild = staffingSource === save ? staffingGuildSelect.value : '';
+  const previousBase = staffingSource === save ? staffingBaseSelect.value : '';
+  if (!refresh && staffingSource === save && (staffingData || staffingRequest)) return;
+  if (staffingSource !== save) excludedStaffingPalboxes.clear();
+  staffingRequest?.abort();
+  staffingRequest = undefined;
+  staffingSource = save;
+  staffingData = undefined;
+  staffingWorkerId = '';
+  byId('staffing-results').hidden = true;
+  byId('staffing-map-panel').hidden = true;
+  byId('staffing-snapshot').hidden = true;
+  renderOptions(staffingGuildSelect, []);
+  renderOptions(staffingBaseSelect, []);
+  const reload = byId('staffing-reload');
+  reload.disabled = !save.path && !catalog?.defaultSaveAvailable;
+  if (reload.disabled) {
+    setStaffingStatus('Add a server backup to see its guilds and bases.');
+    return;
+  }
+  const controller = new AbortController();
+  staffingRequest = controller;
+  setStaffingStatus(`Reading base staffing from ${save.name}…`);
+  try {
+    const data = await post('/api/base-staffing', { savePath: save.path }, controller.signal);
+    if (staffingRequest !== controller) return;
+    staffingData = data;
+    renderOptions(staffingGuildSelect, data.guilds.map(guild => [guild.id, guild.name || 'Unnamed guild']));
+    const hasBases = data.guilds.find(guild => guild.bases.length);
+    if (data.guilds.some(guild => guild.id === previousGuild)) staffingGuildSelect.value = previousGuild;
+    else if (hasBases) staffingGuildSelect.value = hasBases.id;
+    if (data.savedAt) {
+      const snapshot = byId('staffing-snapshot');
+      snapshot.textContent = `Backup modified ${new Date(data.savedAt).toLocaleString()}`;
+      snapshot.hidden = false;
+    }
+    renderStaffingGuild(previousBase);
+  } catch (error) {
+    if (staffingRequest === controller) setStaffingStatus(error.message || 'The staffing data could not be read.', true);
+  } finally {
+    if (staffingRequest === controller) staffingRequest = undefined;
+  }
+}
+
+function renderStaffingGuild(previousBase = '') {
+  const { guild } = staffingSelection();
+  renderOptions(staffingBaseSelect, (guild?.bases ?? []).map((base, index) => {
+    const point = baseMapPoint(base);
+    return [base.id, `Base ${index + 1}${point ? ` · ${formatBasePoint(point)}` : ''}`];
+  }));
+  if (guild?.bases.some(base => base.id === previousBase)) staffingBaseSelect.value = previousBase;
+  renderStaffingBase();
+}
+
+function staffingPalName(pal) {
+  return pal.nickname && pal.nickname !== pal.species ? `${pal.nickname} (${pal.species})` : pal.species;
+}
+
+function staffingIdentity(pal, detail) {
+  const row = element('div', 'staffing-pal-heading');
+  const name = element('div');
+  name.append(element('strong', '', staffingPalName(pal)), element('small', '', detail));
+  row.append(createPortrait(pal, true), name);
+  return row;
+}
+
+function appendStaffingPassives(card, passives) {
+  if (!passives.length) return;
+  const row = element('span', 'saved-path-passives');
+  row.append(...passives.map(createPassivePill));
+  card.append(row);
+}
+
+const suitability = (pal, role) => pal.work[role] ?? 0;
+const isWorkDisabled = (pal, role) => pal.disabledWork.includes(role);
+const enabledSuitability = (pal, role) => isWorkDisabled(pal, role) ? 0 : suitability(pal, role);
+
+function createStaffingWork(pal) {
+  const row = element('span', 'staffing-work');
+  for (const [role, label] of Object.entries(workRoles)) {
+    const level = suitability(pal, role);
+    if (!level) continue;
+    const disabled = isWorkDisabled(pal, role);
+    const badge = element('span', 'staffing-skill', `${label} ${level}${disabled ? ' · off' : ''}`);
+    badge.dataset.workRole = role;
+    badge.classList.toggle('work-disabled', disabled);
+    badge.classList.toggle('active', role === staffingRole);
+    row.append(badge);
+  }
+  if (!row.childElementCount) row.append(element('span', 'form-hint', 'No work suitability listed'));
+  return row;
+}
+
+function baseMapPoint(base) {
+  if (![base.x, base.y].every(Number.isFinite)) return;
+  // The save stores its world axes swapped relative to the in-game map.
+  return { x: (base.y - 157935) / 459, y: (base.x + 123930) / 459 };
+}
+
+function formatBasePoint({ x, y }) {
+  return `X ${Math.round(x).toLocaleString()}, Y ${Math.round(y).toLocaleString()}`;
+}
+
+function fitBaseMap(points = baseMapPins) {
+  if (!points.length) points = baseMapLandmarks;
+  const xs = points.map(point => point.x);
+  const ys = points.map(point => point.y);
+  const [left, right, bottom, top] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  baseMapCamera = { x: (left + right) / 2, y: (bottom + top) / 2, span: Math.max(right - left, top - bottom, 160) * 1.24 };
+  drawBaseMap();
+}
+
+function terrainCorners(region) {
+  return [baseMapPoint({ x: region.south, y: region.west }), baseMapPoint({ x: region.north, y: region.east })];
+}
+
+function fitBaseWorld(regions = baseTerrain) {
+  fitBaseMap([...baseMapPins, ...regions.flatMap(terrainCorners)]);
+}
+
+function prepareBaseTerrain() {
+  if (baseTerrainLayers) return;
+  const status = byId('base-map-terrain-status');
+  status.textContent = 'Loading terrain…';
+  baseTerrainLayers = baseTerrain.map(region => {
+    const image = element('img');
+    image.alt = '';
+    image.decoding = 'async';
+    image.draggable = false;
+    image.referrerPolicy = 'no-referrer';
+    image.hidden = true;
+    const [southwest, northeast] = terrainCorners(region);
+    const layer = { image, southwest, northeast, state: 'loading' };
+    function finish(state) {
+      layer.state = state;
+      image.hidden = state !== 'ready';
+      drawBaseMap();
+      if (baseTerrainLayers.some(entry => entry.state === 'loading')) return;
+      const failed = baseTerrainLayers.filter(entry => entry.state === 'error').length;
+      status.textContent = !failed ? '' : failed === baseTerrainLayers.length ? 'Terrain unavailable. Showing the coordinate grid.' : 'Some terrain could not be loaded.';
+    }
+    image.addEventListener('load', () => finish('ready'), { once: true });
+    image.addEventListener('error', () => finish('error'), { once: true });
+    image.src = baseTerrainSource + region.file;
+    return layer;
+  });
+  byId('base-map-terrain').replaceChildren(...baseTerrainLayers.map(layer => layer.image));
+}
+
+function baseMapFrame() {
+  const { clientWidth: width, clientHeight: height } = baseMap;
+  if (!baseMapCamera || !width || !height) return;
+  const scale = Math.min(width, height) / baseMapCamera.span;
+  return {
+    width, height, scale,
+    left: width / 2 - baseMapCamera.x * scale,
+    top: height / 2 + baseMapCamera.y * scale,
+  };
+}
+
+function drawBaseMap() {
+  const frame = baseMapFrame();
+  if (!frame) return;
+  const { width, height, scale, left, top } = frame;
+  for (const { image, southwest, northeast } of baseTerrainLayers ?? []) {
+    image.style.left = `${left + southwest.x * scale}px`;
+    image.style.top = `${top - northeast.y * scale}px`;
+    image.style.width = `${(northeast.x - southwest.x) * scale}px`;
+    image.style.height = `${(northeast.y - southwest.y) * scale}px`;
+  }
+  const desired = 78 / scale;
+  const unit = 10 ** Math.floor(Math.log10(desired));
+  const step = [1, 2, 5, 10].map(value => value * unit).find(value => value >= desired);
+  baseMap.style.setProperty('--base-map-grid', `${step * scale}px`);
+  baseMap.style.backgroundPosition = `${left}px ${top}px, ${left}px ${top}px, center`;
+
+  const ticks = [];
+  for (let value = Math.ceil(-left / scale / step) * step; value * scale + left < width - 24; value += step) {
+    const x = value * scale + left;
+    if (x < 50) continue;
+    const label = element('span', 'base-map-tick east-west', value.toLocaleString());
+    label.style.left = `${x}px`;
+    ticks.push(label);
+  }
+  for (let value = Math.floor(top / scale / step) * step; top - value * scale < height - 29; value -= step) {
+    const y = top - value * scale;
+    if (y < 18) continue;
+    const label = element('span', 'base-map-tick north-south', value.toLocaleString());
+    label.style.top = `${y}px`;
+    ticks.push(label);
+  }
+  byId('base-map-ticks').replaceChildren(...ticks);
+
+  for (const { x, y, node } of [...baseMapLandmarks, ...baseMapPins]) {
+    const px = left + x * scale;
+    const py = top - y * scale;
+    node.hidden = px < 17 || py < 16 || px > width - 17 || py > height - 18;
+    node.style.left = `${px}px`;
+    node.style.top = `${py}px`;
+  }
+}
+
+function syncBaseMap({ guild, base }) {
+  const scope = baseMapAll.checked ? '' : guild?.id ?? '';
+  const rebuild = baseMapSnapshot !== staffingData || baseMapScope !== scope;
+  byId('staffing-map-panel').hidden = !staffingData?.guilds.length;
+  if (!staffingData?.guilds.length) return;
+  prepareBaseTerrain();
+
+  if (rebuild) {
+    const newSave = baseMapSnapshot !== staffingData;
+    baseMapSnapshot = staffingData;
+    baseMapScope = scope;
+    baseMapPins = staffingData.guilds.filter(entry => !scope || entry.id === scope).flatMap(entry => entry.bases.flatMap((location, index) => {
+      const point = baseMapPoint(location);
+      if (!point) return [];
+      const node = element('button', 'base-map-pin', index + 1);
+      node.type = 'button';
+      node.title = `${entry.name || 'Unnamed guild'} · Base ${index + 1} · ${formatBasePoint(point)}`;
+      node.setAttribute('aria-label', node.title);
+      node.addEventListener('click', () => {
+        if (staffingGuildSelect.value === entry.id) {
+          staffingBaseSelect.value = location.id;
+          renderStaffingBase();
+        } else {
+          staffingGuildSelect.value = entry.id;
+          renderStaffingGuild(location.id);
+        }
+      });
+      return [{ ...point, node, guildId: entry.id, baseId: location.id }];
+    }));
+    byId('base-map-pins').replaceChildren(...baseMapPins.map(pin => pin.node));
+    if (newSave && !scope) fitBaseWorld([baseTerrain[0]]);
+    else fitBaseMap();
+  }
+
+  const selected = baseMapPins.find(pin => pin.guildId === guild?.id && pin.baseId === base?.id);
+  for (const pin of baseMapPins) {
+    pin.node.setAttribute('aria-pressed', String(pin === selected));
+    pin.node.classList.toggle('other-guild', pin.guildId !== guild?.id);
+  }
+  byId('base-map-empty').hidden = baseMapPins.length > 0;
+  byId('base-map-selection').textContent = selected?.node.title ?? `${baseMapPins.length} mapped ${baseMapPins.length === 1 ? 'base' : 'bases'}`;
+  if (selected?.node.hidden && baseMapCamera) {
+    baseMapCamera.x = selected.x;
+    baseMapCamera.y = selected.y;
+    drawBaseMap();
+  }
+}
+
+function zoomBaseMap(factor, x, y) {
+  const frame = baseMapFrame();
+  if (!frame) return;
+  const oldSpan = baseMapCamera.span;
+  const span = Math.max(40, Math.min(8000, oldSpan / factor));
+  const shift = (oldSpan - span) / Math.min(frame.width, frame.height);
+  if (x != null && y != null) {
+    baseMapCamera.x += (x - frame.width / 2) * shift;
+    baseMapCamera.y -= (y - frame.height / 2) * shift;
+  }
+  baseMapCamera.span = span;
+  drawBaseMap();
+}
+
+new ResizeObserver(drawBaseMap).observe(baseMap);
+baseMapAll.addEventListener('change', () => syncBaseMap(staffingSelection()));
+byId('base-map-fit').addEventListener('click', () => fitBaseMap());
+byId('base-map-world').addEventListener('click', () => fitBaseWorld());
+byId('base-map-zoom-out').addEventListener('click', () => zoomBaseMap(0.8));
+byId('base-map-zoom-in').addEventListener('click', () => zoomBaseMap(1.25));
+baseMap.addEventListener('wheel', event => {
+  event.preventDefault();
+  const rect = baseMap.getBoundingClientRect();
+  zoomBaseMap(event.deltaY < 0 ? 1.15 : 1 / 1.15, event.clientX - rect.left, event.clientY - rect.top);
+}, { passive: false });
+baseMap.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || event.target.closest('button') || baseMapDrag || !baseMapCamera) return;
+  baseMapDrag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  baseMap.setPointerCapture(event.pointerId);
+  baseMap.classList.add('is-dragging');
+});
+baseMap.addEventListener('pointermove', event => {
+  if (baseMapDrag?.id !== event.pointerId) return;
+  const frame = baseMapFrame();
+  if (!frame) return;
+  baseMapCamera.x -= (event.clientX - baseMapDrag.x) / frame.scale;
+  baseMapCamera.y += (event.clientY - baseMapDrag.y) / frame.scale;
+  Object.assign(baseMapDrag, { x: event.clientX, y: event.clientY });
+  drawBaseMap();
+});
+baseMap.addEventListener('lostpointercapture', () => {
+  baseMapDrag = undefined;
+  baseMap.classList.remove('is-dragging');
+});
+
+function renderStaffingBase() {
+  const { guild, base } = staffingSelection();
+  syncBaseMap({ guild, base });
+  staffingWorkerId = '';
+  byId('staffing-results').hidden = !base;
+  setStaffingStatus(base ? '' : guild ? 'This guild has no bases in the backup.' : 'No guilds found in this backup.');
+  if (!base) return;
+
+  const { workers } = base;
+  renderStaffingPalboxes(guild);
+  byId('staffing-worker-count').textContent = `${workers.length} assigned`;
+  byId('staffing-work-source').textContent = staffingData.savedWorkSettings
+    ? 'Levels include saved upgrades. Jobs turned off in the backup are excluded from coverage.'
+    : 'Saved upgrades could not be read. Showing catalog levels and max-rank bonuses.';
+  byId('staffing-roles').replaceChildren(...Object.entries(workRoles).map(([role, label]) => {
+    const levels = workers.map(pal => enabledSuitability(pal, role)).filter(Boolean);
+    const button = element('button', `staffing-role${levels.length ? '' : ' uncovered'}`);
+    button.type = 'button';
+    button.dataset.role = role;
+    button.append(element('strong', '', label), element('small', '', levels.length
+      ? `Lv. ${Math.max(...levels)} · ${levels.length} ${levels.length === 1 ? 'Pal' : 'Pals'}` : 'Unstaffed'));
+    button.addEventListener('click', () => { staffingRole = role; updateStaffingComparison(); });
+    return button;
+  }));
+  byId('staffing-workers').replaceChildren(...(workers.length ? workers.map(pal => {
+    const button = element('button', 'staffing-pal staffing-worker');
+    button.type = 'button';
+    button.dataset.worker = pal.id;
+    button.append(staffingIdentity(pal, [`Lv. ${pal.level}`, Number.isInteger(pal.slot) && pal.slot >= 0 ? `Slot ${pal.slot + 1}` : '', pal.owner].filter(Boolean).join(' · ')));
+    button.append(createStaffingWork(pal));
+    appendStaffingPassives(button, pal.passives);
+    button.addEventListener('click', () => {
+      staffingWorkerId = staffingWorkerId === pal.id ? '' : pal.id;
+      if (staffingWorkerId && !enabledSuitability(pal, staffingRole)) {
+        staffingRole = Object.keys(workRoles).reduce((strongest, role) => enabledSuitability(pal, role) > enabledSuitability(pal, strongest) ? role : strongest, staffingRole);
+      }
+      updateStaffingComparison();
+    });
+    return button;
+  }) : [element('p', 'picker-empty', 'No Pals assigned to this base.')]));
+  updateStaffingComparison();
+}
+
+function updateStaffingComparison() {
+  staffingLimit = staffingPageSize;
+  for (const button of byId('staffing-roles').children) button.setAttribute('aria-pressed', String(button.dataset.role === staffingRole));
+  for (const button of byId('staffing-workers').querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.worker === staffingWorkerId));
+    for (const badge of button.querySelectorAll('[data-work-role]')) badge.classList.toggle('active', badge.dataset.workRole === staffingRole);
+  }
+  byId('staffing-clear-worker').hidden = !staffingWorkerId;
+  renderStaffingReplacements();
+}
+
+function renderStaffingReplacements() {
+  const { guild, base } = staffingSelection();
+  if (!base) return;
+  const worker = base.workers.find(pal => pal.id === staffingWorkerId);
+  const levelForRole = pal => suitability(pal, staffingRole);
+  const baseline = worker ? levelForRole(worker) : Math.max(0, ...base.workers.map(pal => enabledSuitability(pal, staffingRole)));
+  const storage = staffingStorage.value;
+  const candidates = guild.reserves.filter(pal => (storage === 'any' || pal.location === storage) &&
+      !excludedStaffingPalboxes.has(pal.palboxOwnerId) && levelForRole(pal) > baseline)
+    .sort((a, b) => levelForRole(b) - levelForRole(a) || Number(isWorkDisabled(a, staffingRole)) - Number(isWorkDisabled(b, staffingRole)) ||
+      a.species.localeCompare(b.species) || a.slot - b.slot);
+  const comparison = worker ? staffingPalName(worker) : 'best assigned level';
+  const comparisonLevel = baseline ? `Lv. ${baseline}` : 'uncovered';
+  byId('staffing-comparison').textContent = `${workRoles[staffingRole]} · ${comparison} ${comparisonLevel} · ${candidates.length} ${candidates.length === 1 ? 'upgrade' : 'upgrades'}`;
+  const cards = candidates.slice(0, staffingLimit).map(pal => {
+    const card = element('article', 'staffing-pal');
+    const head = element('div', 'staffing-heading');
+    const location = pal.location === 'Palbox' ? 'Palbox' : 'Dimensional storage';
+    head.append(staffingIdentity(pal, [`Lv. ${pal.level}`, pal.owner, location, Number.isInteger(pal.slot) && pal.slot >= 0 ? `Slot ${pal.slot + 1}` : ''].filter(Boolean).join(' · ')),
+      element('span', 'staffing-gain', `Lv. ${levelForRole(pal)} · +${levelForRole(pal) - baseline}`));
+    card.append(head, createStaffingWork(pal));
+    if (isWorkDisabled(pal, staffingRole)) card.append(element('p', 'form-hint', `Enable ${workRoles[staffingRole]} when assigning this Pal.`));
+    appendStaffingPassives(card, pal.passives);
+    return card;
+  });
+  byId('staffing-replacements').replaceChildren(...(cards.length ? cards : [element('p', 'picker-empty', 'No Pals with a higher suitability level in the selected storage.')]));
+  byId('staffing-more').hidden = candidates.length <= staffingLimit;
+}
+
+function showStaffing(show) {
+  staffingView.hidden = !show;
+  byId('breeding-view').hidden = show;
+  byId('open-staffing').setAttribute('aria-pressed', String(show));
+  byId('open-breeding').setAttribute('aria-pressed', String(!show));
+  if (show) { renderSaveOptions(); loadStaffing(); }
+  else if (routeSize) fit();
+}
+
+function updateStaffingPalboxSummary() {
+  const choices = [...staffingPalboxOptions.querySelectorAll('input')];
+  const selected = choices.filter(choice => choice.checked).length;
+  byId('staffing-palboxes').hidden = staffingStorage.value === 'DimensionalPalStorage' || choices.length === 0;
+  byId('staffing-palbox-count').textContent = `${selected} of ${choices.length} selected`;
+}
+
+function renderStaffingPalboxes(guild) {
+  const owners = new Map();
+  for (const pal of guild.reserves) {
+    if (pal.palboxOwnerId) owners.set(pal.palboxOwnerId, pal.owner || 'Unnamed player');
+  }
+  staffingPalboxOptions.replaceChildren(...[...owners].sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => {
+    const label = element('label', 'player-option');
+    const choice = element('input');
+    choice.type = 'checkbox';
+    choice.value = id;
+    choice.checked = !excludedStaffingPalboxes.has(id);
+    choice.addEventListener('change', () => {
+      if (choice.checked) excludedStaffingPalboxes.delete(id);
+      else excludedStaffingPalboxes.add(id);
+      updateStaffingPalboxSummary();
+      updateStaffingComparison();
+    });
+    label.append(choice, element('span', '', name));
+    return label;
+  }));
+  updateStaffingPalboxSummary();
+}
+
+function selectStaffingPalboxes(checked) {
+  for (const choice of staffingPalboxOptions.querySelectorAll('input')) {
+    choice.checked = checked;
+    if (checked) excludedStaffingPalboxes.delete(choice.value);
+    else excludedStaffingPalboxes.add(choice.value);
+  }
+  updateStaffingPalboxSummary();
+  updateStaffingComparison();
+}
+
+byId('open-staffing').addEventListener('click', () => showStaffing(true));
+byId('open-breeding').addEventListener('click', () => showStaffing(false));
+byId('staffing-reload').addEventListener('click', () => loadStaffing(true));
+staffingGuildSelect.addEventListener('change', () => renderStaffingGuild());
+staffingBaseSelect.addEventListener('change', renderStaffingBase);
+staffingStorage.addEventListener('change', () => {
+  updateStaffingPalboxSummary();
+  updateStaffingComparison();
+});
+byId('staffing-palboxes-all').addEventListener('click', () => selectStaffingPalboxes(true));
+byId('staffing-palboxes-none').addEventListener('click', () => selectStaffingPalboxes(false));
+byId('staffing-clear-worker').addEventListener('click', () => {
+  staffingWorkerId = '';
+  updateStaffingComparison();
+  [...byId('staffing-roles').children].find(button => button.dataset.role === staffingRole)?.focus();
+});
+byId('staffing-more').addEventListener('click', () => {
+  staffingLimit += staffingPageSize;
+  renderStaffingReplacements();
 });
 
 function applyTransform() {

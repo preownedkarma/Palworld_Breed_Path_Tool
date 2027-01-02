@@ -5,6 +5,7 @@ param(
     [switch]$ExcludeGuildBasePals,
     [switch]$ListPlayers,
     [switch]$ListParents,
+    [switch]$BaseStaffing,
     [switch]$Catalog,
     [switch]$ProbeEngine,
     [switch]$Json,
@@ -60,6 +61,222 @@ function Get-PalDisplayName($Pal) {
     }
 }
 
+function Get-ParentId($Instance) {
+    '{0}:{1}' -f $Instance.PalInstanceId.PlayerUId, $Instance.PalInstanceId.InstanceId
+}
+
+function Read-StaffingWorkSettings($World) {
+    $visitorSource = @'
+using System;
+using System.Collections.Generic;
+using PalCalc.SaveReader.FArchive;
+
+public sealed class PlannerWorkSettingsVisitor : IVisitor
+{
+    public readonly Dictionary<Guid, Worker> Workers = new();
+    private readonly bool dimensional;
+    private Worker current;
+
+    public PlannerWorkSettingsVisitor(bool dimensional)
+        : base(dimensional ? ".SaveParameterArray" : ".worldSaveData.CharacterSaveParameterMap")
+    {
+        this.dimensional = dimensional;
+    }
+
+    public override IEnumerable<IVisitor> VisitMapEntryBegin(string path, int index, MapPropertyMeta meta)
+    {
+        if (!dimensional) yield return current = new Worker(MatchedPath, ".Key.InstanceId");
+    }
+
+    public override IEnumerable<IVisitor> VisitArrayEntryBegin(string path, int index, ArrayPropertyMeta meta)
+    {
+        if (dimensional) yield return current = new Worker(MatchedPath, ".SaveParameterArray.InstanceId.InstanceId");
+    }
+
+    public override void VisitMapEntryEnd(string path, int index, MapPropertyMeta meta)
+    {
+        if (!dimensional) FinishWorker();
+    }
+
+    public override void VisitArrayEntryEnd(string path, int index, ArrayPropertyMeta meta)
+    {
+        if (dimensional) FinishWorker();
+    }
+
+    private void FinishWorker()
+    {
+        if (current != null && current.Id != Guid.Empty && (current.Bonuses.Count > 0 || current.Disabled.Count > 0))
+            Workers[current.Id] = current;
+        current = null;
+    }
+
+    public sealed class Worker : IVisitor
+    {
+        private const string BonusList = ".GotWorkSuitabilityAddRankList";
+        private const string DisabledList = ".OffWorkSuitabilityList";
+        private const string SuitabilityPrefix = "EPalWorkSuitability::";
+        private readonly string idPath;
+        private string role;
+        private int bonus;
+        public Guid Id;
+        public readonly Dictionary<string, int> Bonuses = new();
+        public readonly HashSet<string> Disabled = new();
+
+        public Worker(string root, string id) : base(root) { idPath = root + id; }
+
+        public override bool Matches(string path) => path == idPath ||
+            (path.StartsWith(MatchedPath, StringComparison.Ordinal) &&
+             (path.Contains(BonusList, StringComparison.Ordinal) || path.EndsWith(DisabledList, StringComparison.Ordinal)));
+
+        public override void VisitGuid(string path, Guid value)
+        {
+            if (path == idPath) Id = value;
+        }
+
+        public override void VisitString(string path, string value)
+        {
+            if (!value.StartsWith(SuitabilityPrefix, StringComparison.Ordinal)) return;
+            var key = value.Substring(SuitabilityPrefix.Length);
+            if (path.EndsWith(DisabledList, StringComparison.Ordinal)) Disabled.Add(key);
+            if (path.EndsWith(".WorkSuitability", StringComparison.Ordinal)) role = key;
+        }
+
+        public override void VisitInt(string path, int value) => ReadBonus(path, value);
+        public override void VisitByte(string path, byte value) => ReadBonus(path, value);
+
+        private void ReadBonus(string path, int value)
+        {
+            if (path.EndsWith(".Rank", StringComparison.Ordinal)) bonus = value;
+        }
+
+        public override void VisitArrayEntryEnd(string path, int index, ArrayPropertyMeta meta)
+        {
+            if (!path.EndsWith(BonusList, StringComparison.Ordinal)) return;
+            if (role != null) Bonuses[role] = bonus;
+            role = null;
+            bonus = 0;
+        }
+    }
+}
+'@
+    try {
+        if (-not ('PlannerWorkSettingsVisitor' -as [type])) {
+            Add-Type -TypeDefinition $visitorSource -CompilerOptions '/nowarn:1701' -ReferencedAssemblies @(
+                [PalCalc.SaveReader.FArchive.IVisitor].Assembly.Location, 'System.Runtime.dll', 'System.Collections.dll'
+            )
+        }
+        $entries = @{}
+        $files = @($World.Level) + @($World.Players.DimensionalPalStorageSaveFile | Where-Object { $_ -and $_.Exists })
+        foreach ($file in $files) {
+            $visitor = [PlannerWorkSettingsVisitor]::new($file -is [PalCalc.SaveReader.SaveFile.PlayersDpsSaveFile])
+            $method = $file.GetType().GetMethod('VisitGvas', [Reflection.BindingFlags]'NonPublic,Instance')
+            $null = $method.Invoke($file, [object[]]@(,([PalCalc.SaveReader.FArchive.IVisitor[]]@($visitor))))
+            foreach ($pair in $visitor.Workers.GetEnumerator()) { $entries[[string]$pair.Key] = $pair.Value }
+        }
+        @{ Available = $true; Entries = $entries }
+    } catch {
+        [Console]::Error.WriteLine("Could not read saved work settings: $($_.Exception.Message)")
+        @{ Available = $false; Entries = @{} }
+    }
+}
+
+$workRoleKeys = @{
+    EmitFlame = 'Kindling'; Watering = 'Watering'; Seeding = 'Planting'; GenerateElectricity = 'GenerateElectricity'
+    Handcraft = 'Handiwork'; Collection = 'Gathering'; Deforest = 'Lumbering'; Mining = 'Mining'
+    ProductMedicine = 'MedicineProduction'; Cool = 'Cooling'; Transport = 'Transporting'; MonsterFarm = 'Farming'
+}
+
+function Convert-StaffingPal($Instance, $Owner, $Settings) {
+    $work = @{}
+    foreach ($role in $Instance.Pal.WorkSuitability.GetEnumerator()) {
+        if ($role.Value -gt 0) { $work[[string]$role.Key] = $role.Value }
+    }
+    $saved = $Settings.Entries[[string]$Instance.PalInstanceId.InstanceId]
+    if ($saved) {
+        foreach ($bonus in $saved.Bonuses.GetEnumerator()) {
+            $role = $workRoleKeys[$bonus.Key]
+            if ($role -and $bonus.Value -gt 0) { $work[$role] = [int]$work[$role] + $bonus.Value }
+        }
+    }
+    if ($Instance.Rank -ge 5) {
+        foreach ($role in @($work.Keys)) { $work[$role]++ }
+    }
+    foreach ($role in @($work.Keys)) { $work[$role] = [Math]::Min(10, $work[$role]) }
+    @{
+        id = Get-ParentId $Instance
+        species = Get-PalDisplayName $Instance.Pal
+        key = $Instance.Pal.InternalName
+        level = $Instance.Level
+        nickname = $Instance.NickName
+        owner = $Owner
+        location = [string]$Instance.Location.Type
+        slot = $Instance.Location.Index
+        work = $work
+        disabledWork = @(if ($saved) {
+            foreach ($key in $saved.Disabled) { if ($workRoleKeys[$key]) { $workRoleKeys[$key] } }
+        })
+        passives = @($Instance.PassiveSkills | ForEach-Object Name)
+    }
+}
+
+function Get-BaseStaffing($Characters, $World) {
+    $workSettings = Read-StaffingWorkSettings $World
+    $assignments = @{}
+    $reserves = @{}
+    $playerById = @{}
+    $storageOwner = @{}
+    foreach ($playerRecord in $Characters.Players) {
+        $playerById[[string]$playerRecord.PlayerId] = $playerRecord
+        foreach ($container in $playerRecord.PalboxContainerId, $playerRecord.DimensionalPalStorageContainerId) {
+            if ($container -and $container -ne [string][guid]::Empty) { $storageOwner[[string]$container] = $playerRecord }
+        }
+    }
+    foreach ($palRecord in $Characters.Pals) {
+        $container = [string]$palRecord.Location.ContainerId
+        $owner = $playerById[[string]$palRecord.OwnerPlayerId]
+        if ($palRecord.Location.Type -eq 'Base' -and $container) {
+            if (-not $assignments.ContainsKey($container)) { $assignments[$container] = [Collections.Generic.List[object]]::new() }
+            $assignments[$container].Add((Convert-StaffingPal $palRecord $owner.Name $workSettings))
+        } elseif ($palRecord.Location.Type -in 'Palbox', 'DimensionalPalStorage' -and -not $palRecord.IsOnExpedition) {
+            if ($storageOwner.ContainsKey($container)) { $owner = $storageOwner[$container] }
+            if ($owner) {
+                $id = [string]$owner.PlayerId
+                if (-not $reserves.ContainsKey($id)) { $reserves[$id] = [Collections.Generic.List[object]]::new() }
+                $reserve = Convert-StaffingPal $palRecord $owner.Name $workSettings
+                if ($palRecord.Location.Type -eq 'Palbox') { $reserve.palboxOwnerId = $id }
+                $reserves[$id].Add($reserve)
+            }
+        }
+    }
+
+    @{
+        savedAt = $World.Level.LastModified.ToUniversalTime().ToString('o')
+        savedWorkSettings = $workSettings.Available
+        guilds = @($Characters.Guilds | Sort-Object Name | ForEach-Object {
+            $guild = $_
+            $guildId = [string]$guild.Id
+            $memberIds = @(@($guild.OwnerId) + @($guild.MemberIds) | ForEach-Object { [string]$_ } | Select-Object -Unique)
+            $baseRecords = @($Characters.Bases | Where-Object { [string]$_.OwnerGuildId -eq $guildId } |
+                Sort-Object { $_.Position.X }, { $_.Position.Y }, Id)
+            @{
+                id = $guildId
+                name = $guild.Name
+                bases = @($baseRecords | ForEach-Object {
+                    $base = $_
+                    $container = if ($base.Container) { [string]$base.Container.Id } else { '' }
+                    @{
+                        id = [string]$base.Id
+                        x = $base.Position.X
+                        y = $base.Position.Y
+                        workers = @($assignments[$container] | Sort-Object { $_.slot }, { $_.species })
+                    }
+                })
+                reserves = @(foreach ($memberId in $memberIds) { $reserves[$memberId] | Where-Object { $_ } })
+            }
+        })
+    }
+}
+
 function Get-SurgeryRequirement($Skill) {
     if ($Skill.SurgeryRequiredItem) {
         @{
@@ -93,6 +310,11 @@ if ($PSBoundParameters.ContainsKey('PassivesJson')) {
 $gameSettings = [PalCalc.Model.GameSettings]::Defaults
 $world = [PalCalc.SaveReader.StandardSaveGame]::new($SavePath)
 $characters = $world.Level.ReadCharacterData($db, $gameSettings, $world.Players, $null)
+
+if ($BaseStaffing) {
+    Get-BaseStaffing $characters $world | ConvertTo-Json -Depth 10 -Compress
+    return
+}
 
 if ($ListPlayers) {
     $availablePlayers = $characters.Players | Sort-Object Name
@@ -143,10 +365,6 @@ $roster = $characters.Pals.FindAll([Predicate[PalCalc.Model.PalInstance]]{
     -not $pal.IsOnExpedition -and ($owners.ContainsKey([string]$pal.OwnerPlayerId) -or
         ($pal.Location.Type -eq 'Base' -and $guildBaseContainers.ContainsKey([string]$pal.Location.ContainerId)))
 })
-
-function Get-ParentId($Instance) {
-    '{0}:{1}' -f $Instance.PalInstanceId.PlayerUId, $Instance.PalInstanceId.InstanceId
-}
 
 function Get-OwnedParent($Instance) {
     @{

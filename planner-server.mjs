@@ -163,6 +163,14 @@ const server = createServer(async (request, response) => {
       json(response, 200, await getCatalog());
       return;
     }
+    if (posted && url.pathname === '/api/base-staffing') {
+      const { savePath } = await readSelection(request);
+      const args = await saveArgs(savePath);
+      const controller = new AbortController();
+      response.on('close', () => { if (!response.writableEnded) controller.abort(); });
+      json(response, 200, await runPlanner(['-BaseStaffing', ...args], controller.signal));
+      return;
+    }
     if (posted && url.pathname === '/api/parents') {
       const args = await rosterArgs(await readSelection(request));
       const controller = new AbortController();
@@ -229,7 +237,7 @@ const server = createServer(async (request, response) => {
     const content = await readFile(new URL(`./planner/${name}`, import.meta.url));
     response.writeHead(200, {
       'Content-Type': contentType,
-      'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' https://raw.githubusercontent.com/Nifrendil/pal-atlas/91b51fed17254f9a3b160faae7b27bd0d0a9abb8/public/maps/; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
     });
     response.end(content);
   } catch (error) {
