@@ -100,7 +100,10 @@
       <div class="staffing-filters">
         <label>Game save<select id="staffing-save"></select></label>
         <label>Guild<select id="staffing-guild" disabled></select></label>
-        <label>Base<select id="staffing-base" disabled></select></label>
+        <div class="staffing-base-field">
+          <label>Base<select id="staffing-base" disabled></select></label>
+          <button type="button" id="staffing-rename-base" class="path-action" aria-haspopup="dialog" disabled>Rename base</button>
+        </div>
       </div>
       <p id="staffing-status" class="form-hint" role="status" hidden></p>
     </section>
@@ -177,6 +180,17 @@
       </div>
     </div>
   </main>
+  <dialog id="base-name-dialog" aria-labelledby="base-name-title">
+    <form id="base-name-form" class="path-form">
+      <div class="picker-heading"><h2 id="base-name-title">Rename base</h2><button type="button" id="close-base-name" class="close-picker" aria-label="Close rename base">×</button></div>
+      <label for="base-name">Base name</label>
+      <input id="base-name" maxlength="60" autocomplete="off" required>
+      <div class="staffing-actions base-name-actions">
+        <button type="button" id="reset-base-name" class="path-action" hidden>Use default name</button>
+        <button type="submit" class="path-action primary-path">Save name</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="passive-picker" aria-labelledby="passive-title">
     <div class="picker-heading"><h2 id="passive-title">Choose a passive</h2><button type="button" id="close-passives" class="close-picker" aria-label="Close passive dropdown">×</button></div>
     <input type="search" id="passive-search" aria-label="Search passives" placeholder="Search passives…" autocomplete="off">

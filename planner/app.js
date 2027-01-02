@@ -57,6 +57,16 @@ const staffingView = byId('staffing-view');
 const staffingSaveSelect = byId('staffing-save');
 const staffingGuildSelect = byId('staffing-guild');
 const staffingBaseSelect = byId('staffing-base');
+const staffingRename = byId('staffing-rename-base');
+const baseNameDialog = byId('base-name-dialog');
+const baseNameInput = byId('base-name');
+const baseNameStorageKey = 'palworld-planner-base-names';
+const baseNames = new Map();
+try {
+  for (const [id, name] of Object.entries(JSON.parse(localStorage.getItem(baseNameStorageKey)) ?? {})) {
+    if (typeof name === 'string' && name.trim()) baseNames.set(id, name.trim().slice(0, 60));
+  }
+} catch { /* Names can still be edited for this session. */ }
 const staffingStorage = byId('staffing-storage');
 const staffingPalboxOptions = byId('staffing-palbox-options');
 const excludedStaffingPalboxes = new Set();
@@ -650,6 +660,7 @@ async function loadStaffing(refresh = false) {
   byId('staffing-snapshot').hidden = true;
   renderOptions(staffingGuildSelect, []);
   renderOptions(staffingBaseSelect, []);
+  staffingRename.disabled = true;
   const reload = byId('staffing-reload');
   reload.disabled = !save.path && !catalog?.defaultSaveAvailable;
   if (reload.disabled) {
@@ -680,14 +691,34 @@ async function loadStaffing(refresh = false) {
   }
 }
 
-function renderStaffingGuild(previousBase = '') {
-  const { guild } = staffingSelection();
+function displayBaseName(id, number) {
+  return baseNames.get(id) ?? `Base ${number}`;
+}
+
+function renderStaffingBaseOptions(guild, previousBase) {
   renderOptions(staffingBaseSelect, (guild?.bases ?? []).map((base, index) => {
     const point = baseMapPoint(base);
-    return [base.id, `Base ${index + 1}${point ? ` · ${formatBasePoint(point)}` : ''}`];
+    return [base.id, `${displayBaseName(base.id, index + 1)}${point ? ` · ${formatBasePoint(point)}` : ''}`];
   }));
   if (guild?.bases.some(base => base.id === previousBase)) staffingBaseSelect.value = previousBase;
+}
+
+function renderStaffingGuild(previousBase = '') {
+  const { guild } = staffingSelection();
+  renderStaffingBaseOptions(guild, previousBase);
   renderStaffingBase();
+}
+
+function saveBaseName(name) {
+  const selection = staffingSelection();
+  const { guild, base } = selection;
+  if (!base) return;
+  if (name) baseNames.set(base.id, name);
+  else baseNames.delete(base.id);
+  try { localStorage.setItem(baseNameStorageKey, JSON.stringify(Object.fromEntries(baseNames))); } catch { /* Keep the name for this session. */ }
+  renderStaffingBaseOptions(guild, base.id);
+  syncBaseMap(selection);
+  baseNameDialog.close();
 }
 
 function staffingPalName(pal) {
@@ -854,8 +885,6 @@ function syncBaseMap({ guild, base }) {
       if (!point) return [];
       const node = element('button', 'base-map-pin', index + 1);
       node.type = 'button';
-      node.title = `${entry.name || 'Unnamed guild'} · Base ${index + 1} · ${formatBasePoint(point)}`;
-      node.setAttribute('aria-label', node.title);
       node.addEventListener('click', () => {
         if (staffingGuildSelect.value === entry.id) {
           staffingBaseSelect.value = location.id;
@@ -865,7 +894,7 @@ function syncBaseMap({ guild, base }) {
           renderStaffingGuild(location.id);
         }
       });
-      return [{ ...point, node, guildId: entry.id, baseId: location.id }];
+      return [{ ...point, node, guildId: entry.id, guildName: entry.name || 'Unnamed guild', baseId: location.id, number: index + 1 }];
     }));
     byId('base-map-pins').replaceChildren(...baseMapPins.map(pin => pin.node));
     if (newSave && !scope) fitBaseWorld([baseTerrain[0]]);
@@ -874,6 +903,8 @@ function syncBaseMap({ guild, base }) {
 
   const selected = baseMapPins.find(pin => pin.guildId === guild?.id && pin.baseId === base?.id);
   for (const pin of baseMapPins) {
+    pin.node.title = `${pin.guildName} · ${displayBaseName(pin.baseId, pin.number)} · ${formatBasePoint(pin)}`;
+    pin.node.setAttribute('aria-label', pin.node.title);
     pin.node.setAttribute('aria-pressed', String(pin === selected));
     pin.node.classList.toggle('other-guild', pin.guildId !== guild?.id);
   }
@@ -933,6 +964,7 @@ baseMap.addEventListener('lostpointercapture', () => {
 
 function renderStaffingBase() {
   const { guild, base } = staffingSelection();
+  staffingRename.disabled = !base;
   syncBaseMap({ guild, base });
   staffingWorkerId = '';
   byId('staffing-results').hidden = !base;
@@ -1125,6 +1157,29 @@ byId('staffing-show-builds').addEventListener('click', () => showStaffingBuilds(
 byId('staffing-show-storage').addEventListener('click', () => showStaffingBuilds(false));
 staffingGuildSelect.addEventListener('change', () => renderStaffingGuild());
 staffingBaseSelect.addEventListener('change', renderStaffingBase);
+staffingRename.addEventListener('click', () => {
+  const { base } = staffingSelection();
+  if (!base) return;
+  baseNameInput.setCustomValidity('');
+  baseNameInput.value = baseNames.get(base.id) ?? '';
+  baseNameInput.placeholder = `Base ${staffingBaseSelect.selectedIndex + 1}`;
+  byId('reset-base-name').hidden = !baseNames.has(base.id);
+  baseNameDialog.showModal();
+  baseNameInput.focus();
+  baseNameInput.select();
+});
+byId('close-base-name').addEventListener('click', () => baseNameDialog.close());
+byId('reset-base-name').addEventListener('click', () => saveBaseName(''));
+baseNameInput.addEventListener('input', () => baseNameInput.setCustomValidity(''));
+byId('base-name-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const name = baseNameInput.value.trim().slice(0, 60);
+  if (name) saveBaseName(name);
+  else {
+    baseNameInput.setCustomValidity('Enter a base name.');
+    baseNameInput.reportValidity();
+  }
+});
 staffingStorage.addEventListener('change', () => {
   updateStaffingPalboxSummary();
   updateStaffingComparison();

@@ -55,6 +55,8 @@ Hover over a passive to read its effect. Drag the map to pan, scroll to zoom, or
 
 The dashboard includes saved work upgrades and shows which jobs were turned off. Coverage counts jobs that were enabled in the backup. **Reload save** reads the folder again after you replace its backup files.
 
+Select a base and click **Rename base** to label it in the picker and on the map. Names are stored in your browser and follow the same base across backups. **Use default name** restores its numbered label.
+
 The terrain images for the Palpagos Islands and World Tree load from Pal Atlas when you open the dashboard. The planner plots base locations locally. If the images are unavailable, the coordinate grid and base pins still work. [Pal Atlas terrain and calibration](https://github.com/Nifrendil/pal-atlas) · [Fast-travel landmark coordinates](https://github.com/Nifrendil/pal-atlas/blob/main/incoming/localization/fast-travel-coords.json)
 
 Under **In storage**, expand **Palboxes** to select individual guild members’ Palboxes. With **Both locations** selected, Dimensional Storage stays in the results while the Palbox filter applies.
